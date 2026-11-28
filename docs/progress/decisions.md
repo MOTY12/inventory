@@ -22,6 +22,7 @@
 ## QA implementation decisions
 
 - **DEC-011 (2026-11-28, test-safety implementation choice):** Use a separate `operational-browser` run manifest that prepares only unique masters and verifies zero opening stock. Do not reuse the API `baseline`, which already posts a lifecycle. On browser failure after a mutation, fail closed and inspect authoritative state before retry rather than automatically replaying an ambiguous command. This is a QA recovery limitation, not a business workflow policy; improve resumability only with exact persisted-state recovery.
+- **DEC-012 (2026-11-28, security configuration default):** The API trusts no forwarded client-IP headers unless `API_TRUSTED_PROXIES` explicitly lists proxy IPs/CIDRs. This preserves direct/local behavior and prevents arbitrary client-supplied `X-Forwarded-For` from changing the observed IP. Deployment operators must configure only their controlled proxy addresses; no production proxy topology is assumed.
 
 ## Open decisions
 

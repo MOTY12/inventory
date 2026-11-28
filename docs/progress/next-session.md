@@ -1,8 +1,25 @@
-# Next session — unblock acceptance credentials and execute live suites
+# Next session — continue QUALITY-002 security hardening
 
 Updated: 2026-11-28 (Africa/Lagos)
 
-## Checkpoint
+## Latest security checkpoint
+
+- Starting HEAD: `72db196` on `develop`, clean worktree at entry. Current source/docs edits are uncommitted; do not discard or commit them without request.
+- `apps/api/src/common/trusted-proxies.ts` adds explicit trusted proxy parsing/validation. `apps/api/src/main.ts` sets Express trust proxy to `false` by default and only trusts configured IP/CIDRs via `API_TRUSTED_PROXIES`. `.env.example`, security architecture docs and DEC-012 were updated.
+- Verification: API build and full production build passed; typecheck, lint, format check passed. Focused proxy config test passed. With loopback-enabled execution, full API contract file passed 13/13, including a live spoofed `X-Forwarded-For` test. Full `npm test` exited 0; its default opt-in PostgreSQL suites are skipped and are not counted as passed. Initial sandbox-only live test failed with EPERM but the permitted rerun passed. Both npm audits were retried and failed with `ENOTFOUND registry.npmjs.org`.
+- No DB, migration, credential, membership, QA fixture, browser workflow or business data changes. No task newly completed; 30/47.
+- Still outstanding for QUALITY-002: test trusted configured production proxy behavior through HTTP; Redis-shared atomic limits/policies and outage behavior; CSP compatible with Next/Swagger; broad authorization/resource matrix and immediate revocation evidence; current npm audit/advisory disposition. Current audit attempts failed with `ENOTFOUND`.
+
+### Exact next steps for the security phase
+
+1. The quality checks and untrusted-forwarded-header test are now complete for the proxy change. Add a live HTTP test for a configured trusted proxy and verify only an actual allowlisted peer can influence `request.ip`.
+2. Inspect installed Redis/client dependencies and implement one Redis-backed atomic limiter integrated with existing auth controls. Keep policies configurable, bound connection/command timeouts, add isolated Redis tests for atomicity, expiration, shared instances and explicit outage behavior; do not flush shared Redis.
+3. Design CSP for actual Next dynamic rendering and Swagger; use report-only first if necessary. Do not ship broad unsafe script directives or claim enforcement before browser validation.
+4. Retry `npm audit --json` and `npm audit --omit=dev --audit-level=high` when registry DNS is accessible. Inspect exact advisories before updates; never use `--force` indiscriminately.
+5. Continue authorization/revocation and export/upload security matrix against existing isolated PostgreSQL fixtures. Update QUALITY-002 evidence without inflating count until its acceptance criteria pass.
+6. Resume QA browser acceptance below only after `npm run qa:preflight` returns READY for the exact existing OWNER account.
+
+## Prior operational-browser checkpoint (historical context)
 
 - Repository: `/Users/newuser/Documents/GitHub/inventory`; branch `develop`; starting HEAD `8ad0689`. Worktree began clean. Preserve the current uncommitted implementation and generated-file cleanup; do not commit, push or deploy.
 - Roadmap remains **30/47**. SALES-004, REPORT-002, QUALITY-001, QUALITY-002 and QUALITY-003 remain IN_PROGRESS. No completed count change is supported.

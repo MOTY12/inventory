@@ -36,3 +36,9 @@ Historical 2026-11-25 test evidence follows; it is not the latest check. See `cu
 
 - Previous checkpoint (2026-11-28): API readiness and frontend login returned HTTP 200; PostgreSQL/Redis/S3Mock were healthy and Prisma reported 22 migrations applied. At that checkpoint, the configured login was not an active OWNER of the exact QA workspace. This is historical, not evidence about this turn's service availability.
 - Current checkpoint (2026-11-28): escalated preflight found API, database/workspace, Redis, S3Mock, frontend and migration status READY, but OWNER membership and authenticated access FAILED. The sandbox-only preflight also reports loopback EPERM. `npm audit` could not resolve registry DNS. See `current-state.md` and `next-session.md` for exact results and resume steps.
+# QUALITY-002 additions (2026-11-28)
+
+- Implement shared Redis-backed rate limits for sensitive routes, with atomic cross-instance allowance, isolated tests, configurable per-policy limits, bounded timeout, and documented fail behavior. Current limiter remains per-process.
+- Add/report-only CSP compatible with Next dynamic rendering and Swagger; verify browser behavior before enforcing.
+- Verify configured trusted-proxy behavior over HTTP. The default/untrusted `X-Forwarded-For` path is now covered by live API test.
+- Retry current npm audit when registry connectivity is available; both commands in this session failed with `ENOTFOUND`. Current advisories remain unknown.

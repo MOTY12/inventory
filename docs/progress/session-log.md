@@ -1,5 +1,11 @@
 # Session log
 
+# 2026-11-28 — QUALITY-002 trusted proxy hardening
+
+- Resumed from `develop` HEAD `72db196`; worktree clean at entry. Added `trustedProxySetting` to parse only explicit IPv4/IPv6 IPs/CIDRs, defaulting to no trusted proxy, wired it into Express startup, documented `API_TRUSTED_PROXIES` and recorded provisional security configuration choice DEC-012. No DB or business data touched; no commits/push/deploy.
+- API build and full production build, typecheck, lint, format check passed. Focused config test passed; live API contract passed 13/13 under loopback-enabled execution, including untrusted XFF spoof rejection. Full `npm test` exited 0 (default opt-in PostgreSQL suites remain skipped). Both `npm audit` commands failed with `ENOTFOUND registry.npmjs.org`; current advisories are unknown. Initial sandbox-only listener runs hit EPERM and were superseded by the passing permitted run.
+- QUALITY-002 remains IN_PROGRESS; count remains 30/47. Distributed Redis rate-limiting, outage policy, CSP, broad remaining security matrix, and current dependency audit are open. Latest exact next steps are in `docs/progress/next-session.md`.
+
 # 2026-11-28 — QA preflight and finance browser automation
 
 - Started from `develop` HEAD `568938b`; worktree was clean before this session's changes. Reused the existing Playwright 1.65.1 dependency, config, commands and ignored artifact path. Implemented the configured `qa:preflight` runner and tests, added loopback-only web-target validation, and extended the finance browser test with manifest-bound invoice/payment/PDF acceptance, deterministic payment references, recovery lookup, exact four-decimal DB reconciliation and inventory balance/reservation/movement comparison. The fixture helper creates a confirmed 10 × NGN 8,000 order in the `document-states` QA manifest when run; this fixture was not seeded in this session. npm's install/audit output reported 13 total dependency advisories (10 moderate, 3 high), not attributed to Playwright.

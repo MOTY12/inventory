@@ -19,6 +19,19 @@ import {
 import { PrismaService } from "../dist/database/prisma.service.js";
 import { HealthController } from "../dist/health/health.controller.js";
 import { databaseIdentityFingerprint } from "../dist/health/database-identity.js";
+import { trustedProxySetting } from "../dist/common/trusted-proxies.js";
+
+test("client IP forwarding is disabled unless explicit proxy IPs are configured", () => {
+  assert.equal(trustedProxySetting(undefined), false);
+  assert.equal(trustedProxySetting("  "), false);
+  assert.deepEqual(trustedProxySetting("10.20.0.8, 2001:db8::/32"), [
+    "10.20.0.8",
+    "2001:db8::/32",
+  ]);
+  assert.throws(() => trustedProxySetting("*"), /IP addresses or CIDRs/);
+  assert.throws(() => trustedProxySetting("10.0.0.1/33"), /invalid CIDR/);
+  assert.throws(() => trustedProxySetting("10.0.0.1,,10.0.0.2"), /empty entry/);
+});
 
 test("development readiness exposes only a non-secret fingerprint of the live database identity", async () => {
   const priorNodeEnv = process.env.NODE_ENV;
@@ -290,6 +303,7 @@ test("running API responds with request IDs and Swagger document", async () => {
     cwd: new URL("..", import.meta.url),
     env: {
       ...process.env,
+      NODE_ENV: "development",
       DATABASE_URL:
         process.env.DATABASE_URL ??
         "postgresql://inventory:local-dev-only-change-me@localhost:5432/inventory_dev?schema=public",
@@ -335,6 +349,16 @@ test("running API responds with request IDs and Swagger document", async () => {
       service: "inventory-api",
       status: "ok",
     });
+
+    const spoofedForwarding = await fetch(
+      `${baseUrl}/api/v1/auth/dev-mailbox?email=proxy-check@example.test`,
+      { headers: { "x-forwarded-for": "203.0.113.77" } },
+    );
+    assert.equal(
+      spoofedForwarding.status,
+      200,
+      "untrusted forwarded IP must not replace the loopback peer address",
+    );
 
     const unauthenticated = await fetch(`${baseUrl}/api/v1/auth/me`);
     assert.equal(unauthenticated.status, 401);

@@ -2,6 +2,12 @@
 
 **Updated 2026-11-28 (Africa/Lagos).** Services are available after restarting the API; the configured QA identity is not an active OWNER/member of the approved QA organization. Older environment failures below are historical.
 
+## Security hardening checkpoint (2026-11-28)
+
+- API trusted-proxy handling now defaults to no trusted forwarding headers. Explicit `API_TRUSTED_PROXIES` IP/CIDR configuration is validated and documented. Focused test and live untrusted-forwarded-header HTTP test passed (13/13 API contract tests under loopback-enabled execution). Live trust behavior for configured production proxy ranges remains unverified.
+- Redis-backed distributed rate limiting and Redis outage behavior are not implemented; CSP is not configured. These remain QUALITY-002 implementation tasks. No production-safe status is claimed.
+- Re-run of npm audit has not yet occurred in this session; previous registry `ENOTFOUND` remains historical, current advisory status unknown.
+
 ## Current QA environment and identity blocker (2026-11-28)
 
 - Latest escalated `npm run qa:preflight`: API readiness, database/workspace identity, Redis, object storage, frontend login and migration status READY; `qa-owner-membership` and `qa-owner-authentication` FAILED because the configured account is not an active OWNER/member of the exact approved QA organization. Standard sandbox preflight additionally reports EPERM/fetch failures. Do not seed.

@@ -2,6 +2,16 @@
 
 **Updated:** 2026-11-28 (Africa/Lagos)
 
+## Current checkpoint — QUALITY-002 trusted proxy hardening
+
+- Repository: `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, starting HEAD `72db196`. Worktree was clean before this session's edits. Changes remain uncommitted; preserve them. No commit, push or deployment.
+- Added explicit Express trusted proxy configuration through `API_TRUSTED_PROXIES`. Default is `false` (ignore forwarding headers); configured comma-separated IP/CIDR values are validated and invalid values fail startup. `.env.example`, `docs/architecture/security-design.md`, and DEC-012 document the behavior.
+- API build, complete production build, typecheck, lint, format check passed. Focused proxy config test passed. With loopback-enabled execution, all 13 API contract tests passed, including a live request that sends a forged external `X-Forwarded-For` while calling a loopback-only development endpoint; the request remained identified by its actual loopback peer and succeeded. Full `npm test` passed (zero exit; default opt-in DB suites remain skipped). Initial sandbox-only listener attempts failed with EPERM; that is superseded by the permitted passing run. Both requested npm audits were retried and failed before registry response with `ENOTFOUND registry.npmjs.org`.
+- QUALITY-002 stays IN_PROGRESS and the roadmap stays **30/47**. The untrusted forwarded-header case now has live HTTP evidence; trust of a configured non-local production proxy is config/unit-covered only. Distributed rate limiting, Redis failure policy, CSP, and current dependency advisories remain outstanding.
+- No database/migration, QA/browser workflow, user credential, account, membership, or business data changed.
+
+Next: run typecheck/lint/format and retry the API contract test in a context allowed to bind loopback. Then implement shared Redis-backed rate limiting with isolated Redis tests, and CSP only with a verified Next nonce/report-only strategy. Retry npm audit when registry DNS works. Preserve the QA owner blocker and other milestones below.
+
 ## Current checkpoint — operational browser acceptance implementation
 
 - Repository: `/Users/newuser/Documents/GitHub/inventory`; branch `develop`; starting HEAD `8ad0689`. Worktree was clean at start; this session's source/tests/docs are uncommitted. No commit, push or deployment.

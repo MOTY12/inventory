@@ -11,12 +11,19 @@ import {
   validationExceptionFactory,
 } from "./common/api-exception.filter";
 import { RequestIdMiddleware } from "./common/request-id.middleware";
+import { trustedProxySetting } from "./common/trusted-proxies";
 
 dotenv.config({ path: resolve(__dirname, "../../../.env") });
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
+
+  // Express ignores X-Forwarded-* unless an explicitly configured proxy is trusted.
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .set("trust proxy", trustedProxySetting(process.env.API_TRUSTED_PROXIES));
 
   app.setGlobalPrefix("api/v1");
   app.use((_request: Request, response: Response, next: NextFunction) => {

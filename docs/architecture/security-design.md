@@ -12,6 +12,9 @@ Require authenticated organization membership. Every tenant-owned query includes
 ## Integrity and abuse controls
 CSRF protections for cookie auth; CORS allowlist; CSP/security headers; input size/type limits; SQL injection defense via parameterized ORM; upload content scanning; CSV formula injection protection; idempotency and bounded request body size; rate limits and pagination caps. Protect webhook signatures/replay.
 
+### Trusted proxy configuration
+The Nest/Express API ignores forwarded client-IP headers by default. If deployed behind a reverse proxy, configure `API_TRUSTED_PROXIES` with the exact proxy IP addresses or CIDRs (comma-separated). Empty configuration means no proxy is trusted. Invalid entries fail API startup. Do not configure `*`, a broad network, or a hop count as a shortcut; only trust addresses controlled by the deployment. The current auth limiter still uses process-local memory and is not a distributed production rate limiter.
+
 ## Audit/observability
 Audit actor, organization, action, entity reference, timestamp, request ID, before/after diff excluding secrets, and reason for sensitive changes. Append-only movement ledger. Structured logs scrub PII and credentials. Alert on repeated auth failure, cross-tenant deny patterns, export spikes, job failure and integrity reconciliation mismatch.
 

@@ -1,7 +1,7 @@
 # Tenant isolation and security review
 
-**Review date:** 2026-11-23  
-**Repository:** `develop` at `65c9d6d` (review updates and recovery work are uncommitted)
+**Review date:** 2026-11-28
+**Repository:** `develop`; current checkpoint started at `72db196` (security updates are uncommitted)
 **Status:** REVIEW IN PROGRESS — implementation controls and isolated tests reviewed; dependency advisory verification remains blocked.
 
 ## Scope and threat model
@@ -20,7 +20,13 @@ Before this review, neither the Nest API nor Next.js set baseline anti-sniffing,
 
 No cross-tenant or warehouse-grant bypass was reproduced. Tenant context is derived from the verified session's organization claim and rechecked against active membership. Role is loaded from the database, route capability metadata fails closed, and warehouse checks verify both organization ownership and user grants. Tenant-owned domain reads/writes and report SQL are scoped; raw SQL uses Prisma tagged parameters. Composite tenant constraints are present. Export processing rechecks the requester membership/role and saved warehouse scope; download also checks the downloader's current authorized scope. No `PLATFORM_ADMIN` membership role exists in the schema or assignable-role list.
 
+### MEDIUM — implicit client-IP trust configuration — PARTIALLY ADDRESSED (2026-11-28)
+
+Express now explicitly trusts no proxy by default. `API_TRUSTED_PROXIES` can list exact IPv4/IPv6 addresses and CIDRs; malformed entries fail startup. The setting is covered by a focused unit test. End-to-end proof that an untrusted `X-Forwarded-For` cannot bypass auth limits and that a configured proxy is honored remains pending because the current execution environment denied the API contract test's loopback listener (`listen EPERM`). This change does not solve the existing process-local limiter or make it safe for horizontally scaled production.
+
 ## Verification evidence
+
+- This session: API and full production builds, typecheck, lint, formatting, and `npm test` passed (the default run skips opt-in PostgreSQL suites). Focused trusted-proxy config test passed. API contract suite passed 13/13 when rerun with loopback enabled. It includes a live test proving arbitrary external `X-Forwarded-For` does not replace the loopback peer. Configured non-local proxy behavior is not yet verified through HTTP. Both npm audit commands failed with `ENOTFOUND registry.npmjs.org`, leaving current advisories unknown.
 
 - `npm test`: 52 passed, 0 failed, 2 opt-in PostgreSQL suites skipped in the default run; web suite 2 passed, 0 failed. An initial sandbox run hit local `listen EPERM`; rerunning with loopback listener permission passed, including live API response header assertions.
 - `RUN_POSTGRES_INTEGRATION=1 node --test apps/api/test/postgres.integration.test.mjs`: 10 passed, 0 failed, 0 skipped. Covered refresh concurrency/reuse, logout/expiry, cross-organization selection and context denial, invitation email binding/one-time use/expiry, deactivated membership, warehouse grants, branch/warehouse tenant isolation and catalog hierarchy.
