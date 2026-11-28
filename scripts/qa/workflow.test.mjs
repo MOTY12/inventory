@@ -140,6 +140,10 @@ test("scenario registry selects only implemented workflows", () => {
     qaScenarioFromEnvironment({ QA_SCENARIO: "authorization" }),
     "authorization",
   );
+  assert.equal(
+    qaScenarioFromEnvironment({ QA_SCENARIO: "operational-browser" }),
+    "operational-browser",
+  );
   for (const unsupported of ["constructor", "toString", "__proto__"])
     assert.throws(
       () => qaScenarioFromEnvironment({ QA_SCENARIO: unsupported }),

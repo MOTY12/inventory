@@ -513,7 +513,6 @@
 - Final sequential checks: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (60 API/shared and 2 web passed; 0 failed; 3 opt-in PostgreSQL tests skipped), `npm run build` (29 Next routes) and `git diff --check` passed. No UI-specific tests were added. A parallel test/build attempt failed during simultaneous Prisma Client regeneration and is not counted.
 - Generated `apps/web/next-env.d.ts` and `apps/web/tsconfig.tsbuildinfo` were restored from HEAD. No commit/push/deploy, migration, database/data, backend, credential or permission changes.
 
-
 # 2026-11-26 — Branches and Warehouses UI standardization
 
 - Started from `develop` HEAD `ca13680` with a clean worktree; corrected the stale previous checkpoint SHA. Added shared `TableToolbar` and `TablePagination`; rebuilt `/locations` into separate branch/warehouse tabs with existing authenticated endpoints, role-gated management, tables, filters, pagination, create/edit drawers and archive confirmations. No backend/API/schema/auth changes.
@@ -521,7 +520,6 @@
 - Chrome opened `/locations` but redirected to `/login`; browser had no active app session. Authenticated layout, responsive sweep, role/tenant tests and workflow mutations were not run; existing records were not changed.
 - Sequential `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (60 API/shared passed; 0 failed; 3 opt-in PostgreSQL suites skipped; 2 web passed), and `npm run build` (29 routes) passed. No UI-specific tests added.
 - Phase A implementation is in source but acceptance is incomplete. Roadmap remains **30/47**. No commit, push, deployment, migration, or database mutation. Next implementation phase: Stock Counts listing-first redesign and overview/movement separation, as recorded in `docs/progress/next-session.md`.
-
 
 # 2026-11-26 — Stock Counts UI standardization
 
@@ -546,6 +544,7 @@
 - Final sequential checks: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run qa:test`, `npm run build`, Prisma schema validation and `git diff --check` passed. Default test suite had 62 API/shared + 2 web passed, 0 failed and 3 opt-in PostgreSQL suites skipped; QA tests 18/18; build generated 31 routes. The three API typecheck errors were fixed with types matching schema-declared required user relations.
 - Docker Desktop app not found; local `pg_isready` had no response; ports 3000/4000 refused. No browser, responsive, migration, authenticated API/database, transaction, role/tenant or ledger acceptance. No business data changed, no commit/push/deployment.
 - Phase C source implementation is substantially complete but not fully accepted. Roadmap remains 30/47. Exact resume tasks and blockers are in `docs/progress/next-session.md`.
+
 # 2026-11-27 — Phase D finance UI source implementation
 
 - Started from actual `develop` HEAD `9f224ee` with clean worktree; supplied prompt cited older `fc4cceb`. Implemented shared listing presentation for invoice and payment routes, added payment detail/reversal presentation, and moved tax-rate create/edit into a shared drawer with confirmed status changes. Existing APIs, permission gates, tenant scoping and financial calculations were retained.
@@ -583,3 +582,11 @@
 - `npm run qa:test`: 29 passed, 0 failed, 0 skipped. `npm test`: 62 API/shared + 4 web passed, 0 failed; 3 opt-in PostgreSQL suites skipped. Typecheck, lint, format and production build passed (31 routes). Finance and report Playwright discovery each found one test; neither was executed. No PostgreSQL suite, browser, PDF, or CSV file was run/captured. No fixture/business data was changed, and no migration was run.
 - `npm audit --json` could not reach `registry.npmjs.org` (`ENOTFOUND`); current advisory identities/packages remain unknown and no dependency changes were made. `git diff --check` passed after the final documentation and source updates.
 - No task newly completed; roadmap remains 30/47. SALES-004 and REPORT-002 remain IN_PROGRESS; REPORT-002 still depends on SALES-004 and PROCUREMENT-003. No commit, push, or deployment. Exact resume sequence is in `docs/progress/next-session.md`.
+
+# 2026-11-28 — QUALITY-001 operational browser acceptance implementation
+
+- Started at `develop` HEAD `8ad0689`, clean worktree. Reviewed the new QUALITY-001 brief and verified prior code/status. Added independent `operational-browser` scenario because API baseline already posts transactions; the new seed prepares only run-named master data and requires zero opening product stock.
+- Added `tests/e2e/operations/inventory-lifecycle.spec.mjs`, safe fixture validation and manifest document/stage recording; the browser test drives 100-unit PO at ₦5,000, 60/40 receipts, transfer of 30 with 10/20 receipts, sales confirmation for 20 at ₦8,000 and 8/12 picks/fulfillments. Added BigInt exact-decimal balance/ledger reconciliation and negative precision/mismatch regression coverage; added `qa:e2e:operations` and test/recovery documentation. Browser recovery after partial execution fails closed pending persisted-state review; finance/report acceptance remains separate and not reconciled within this controlled run yet.
+- `npm run qa:test`: 33/33. `npm test`: 62 API/shared + 4 web pass; 3 integration suites skipped by default. Final explicit `RUN_POSTGRES_INTEGRATION=1 npm test` with loopback permission passed 89/89 backend/shared tests and no skips across temporary randomized schemas, including inventory lifecycle, auth/tenancy, invoice/payment/reversal and reporting. The report integration now checks stable two-page movement pagination, distinct page records and preserved total. Typecheck, lint, format, production build (31 routes) and diff check passed. Finance, report and operations `--list` each discover one test; none executed.
+- Latest escalated preflight confirms API/database/workspace, Redis, S3Mock, frontend and migrations ready, but fails QA OWNER membership and authenticated organization access for configured account. No QA scenario/records mutated. Both npm audit commands failed `ENOTFOUND registry.npmjs.org`; no current advisory findings.
+- No roadmap task completed; count remains 30/47. No commits, push or deployment. Current stage/checkpoint and exact steps are in `docs/progress/next-session.md`.

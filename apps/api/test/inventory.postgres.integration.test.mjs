@@ -131,7 +131,7 @@ test(
       );
 
       await t.test(
-        "reports reconcile historical WAC, current balances, filters, low-stock rules, and tenant scope",
+        "reports reconcile historical WAC, filters, tenant scope, and stable pagination",
         async (testContext) => {
           const reportProduct = await catalog.createProduct(
             contextA,
@@ -1390,6 +1390,82 @@ test(
             }),
             (error) => error.getStatus() === 404,
           );
+          const paginationProduct = await catalog.createProduct(
+            contextA,
+            ownerA.userId,
+            {
+              name: "Report pagination item",
+              sku: `REPORT-PAGE-${randomUUID()}`,
+              baseUnitId: unit.id,
+            },
+          );
+          for (const [label, countedQuantity] of [
+            ["in", "1"],
+            ["out", "0"],
+          ]) {
+            const adjustment = await adjustments.create(
+              contextA,
+              ownerA.userId,
+              warehouse.id,
+              {
+                productId: paginationProduct.id,
+                countedQuantity,
+                reason: `QA pagination ${label}`,
+              },
+            );
+            await adjustments.post(
+              contextA,
+              ownerA.userId,
+              warehouse.id,
+              adjustment.id,
+            );
+          }
+          const movementPage = (page) =>
+            reports.movements(contextA, {
+              page,
+              page_size: 1,
+              product_id: paginationProduct.id,
+              movement_type: "ADJUSTMENT",
+            });
+          const [movementPageOne, movementPageTwo, stableMovementPageOne] =
+            await Promise.all([
+              movementPage(1),
+              movementPage(2),
+              movementPage(1),
+            ]);
+          assert.equal(movementPageOne.total, 2);
+          assert.equal(movementPageTwo.total, 2);
+          assert.equal(movementPageOne.data.length, 1);
+          assert.equal(movementPageTwo.data.length, 1);
+          assert.equal(
+            stableMovementPageOne.data[0].id,
+            movementPageOne.data[0].id,
+          );
+          assert.notEqual(
+            movementPageOne.data[0].id,
+            movementPageTwo.data[0].id,
+          );
+          assert.deepEqual(
+            new Set([movementPageOne.data[0].id, movementPageTwo.data[0].id])
+              .size,
+            2,
+            "Paginated movement report must not duplicate rows",
+          );
+          assert.ok(
+            movementPageOne.data[0].occurredAt >=
+              movementPageTwo.data[0].occurredAt,
+            "Movement pages must preserve descending occurrence order",
+          );
+          const zeroBalance = await prisma.inventoryBalance.findUniqueOrThrow({
+            where: {
+              organizationId_warehouseId_productId: {
+                organizationId: contextA.organizationId,
+                warehouseId: warehouse.id,
+                productId: paginationProduct.id,
+              },
+            },
+          });
+          assert.equal(zeroBalance.onHand.toString(), "0");
         },
       );
 
@@ -3493,7 +3569,10 @@ test(
             1,
           );
           const savedCounts = await prisma.stockAdjustment.findMany({
-            where: { organizationId: contextA.organizationId },
+            where: {
+              organizationId: contextA.organizationId,
+              productId: stockProduct.id,
+            },
           });
           assert.equal(
             savedCounts.filter((x) => x.status === "POSTED").length,

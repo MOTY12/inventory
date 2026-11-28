@@ -24,6 +24,16 @@ QA_SCENARIO=document-states QA_RUN_ID=<actual-run-id> npm run qa:e2e:finance
 
 ## Current evidence (2026-11-28)
 
+### Superseding session checkpoint (2026-11-28)
+
+- `npm run qa:test`: 33 passed, including new operational fixture and exact inventory reconciliation coverage.
+- Explicit isolated PostgreSQL run passed 89 backend/shared tests with no skips, including reporting/export integration. Finance, report and operations Playwright suites each discover one test; none has executed.
+- The report integration suite verifies two-page movement pagination using a zero-ending-balance test product, stable repeated page one, distinct page rows and consistent ordering.
+- Latest escalated preflight reports API, database, Redis, S3Mock, frontend and migration READY; configured QA account membership/authentication fails the active OWNER check. No QA fixture or business record was created.
+- The latest npm audit attempts could not resolve registry DNS (`ENOTFOUND registry.npmjs.org`); no advisory result was obtained.
+
+The prior paragraph below is an earlier session snapshot and is superseded for local service state by these results. Report pagination, access revocation, representative query plans, and actual browser CSV download/reconciliation remain open.
+
 - `npm run qa:test`: 29 passed, 0 failed, 0 skipped, including focused report CSV/API exactness and mismatch rejection.
 - `npm run qa:e2e:reports -- --list`: discovers one report browser acceptance test. Discovery only; it was not executed. `npm run qa:e2e:finance -- --list` discovers one finance test; also not executed.
 - This session's `npm run qa:preflight` failed API readiness, PostgreSQL/database target checks, Redis, S3Mock, frontend and migration status because the local services were unavailable. It could not verify current OWNER eligibility. A prior preflight verified the QA workspace but rejected the configured login because it was not an active OWNER there.

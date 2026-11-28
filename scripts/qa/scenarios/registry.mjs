@@ -48,6 +48,17 @@ export const QA_SCENARIOS = Object.freeze({
     verify: true,
     requires: Object.freeze(["approved disposable identities"]),
   }),
+  "operational-browser": Object.freeze({
+    id: "operational-browser",
+    version: 1,
+    seed: true,
+    verify: true,
+    coverage: Object.freeze([
+      "purchase-receiving",
+      "warehouse-transfer",
+      "sales-fulfillment",
+    ]),
+  }),
 });
 
 export function selectQaScenario(env = process.env) {

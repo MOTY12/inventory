@@ -413,7 +413,8 @@ async function seedQaRunLocked(env, { resume, runId, directory }) {
         await ensureBranch(api, manifest, save, `QA ${suffix} Branch ${i}`),
       );
     const warehouses = [];
-    for (let i = 1; i <= 3; i++)
+    const browserScenario = scenarioName === "operational-browser";
+    for (let i = 1; i <= (browserScenario ? 2 : 3); i++)
       warehouses.push(
         await ensureWarehouse(
           api,
@@ -428,7 +429,7 @@ async function seedQaRunLocked(env, { resume, runId, directory }) {
     for (const [code, name, precision] of [
       [`EA${suffix.slice(0, 5)}`, "Each", 0],
       [`BOX${suffix.slice(0, 4)}`, "Box", 0],
-    ]) {
+    ].slice(0, browserScenario ? 1 : 2)) {
       let unit = list(
         await api.get(
           `${ROOT}/catalog/units?${qp({ q: code, page: 1, page_size: 100 })}`,
@@ -449,7 +450,7 @@ async function seedQaRunLocked(env, { resume, runId, directory }) {
       units.push(unit);
     }
     const categories = [];
-    for (let i = 1; i <= 3; i++)
+    for (let i = 1; i <= (browserScenario ? 1 : 3); i++)
       categories.push(
         await ensure(
           api,
@@ -462,7 +463,7 @@ async function seedQaRunLocked(env, { resume, runId, directory }) {
         ),
       );
     const products = [];
-    for (let i = 1; i <= 6; i++) {
+    for (let i = 1; i <= (browserScenario ? 1 : 6); i++) {
       const sku = `QA-${suffix}-P${i}`;
       let product = list(
         await api.get(
@@ -500,7 +501,7 @@ async function seedQaRunLocked(env, { resume, runId, directory }) {
       products.push(product);
     }
     const suppliers = [];
-    for (let i = 1; i <= 2; i++)
+    for (let i = 1; i <= (browserScenario ? 1 : 2); i++)
       suppliers.push(
         await ensure(
           api,
@@ -513,7 +514,7 @@ async function seedQaRunLocked(env, { resume, runId, directory }) {
         ),
       );
     const customers = [];
-    for (let i = 1; i <= 3; i++)
+    for (let i = 1; i <= (browserScenario ? 1 : 3); i++)
       customers.push(
         await ensure(
           api,
@@ -531,6 +532,36 @@ async function seedQaRunLocked(env, { resume, runId, directory }) {
       destination = warehouses[1],
       supplier = suppliers[0],
       customer = customers[0];
+
+    if (scenarioName === "operational-browser") {
+      manifest.stage = "ready-for-browser";
+      manifest.scenarioResult = {
+        fixtureVersion: 1,
+        currency: "NGN",
+        expected: {
+          purchaseQuantity: "100",
+          unitCost: "5000",
+          transferQuantity: "30",
+          salesQuantity: "20",
+          unitPrice: "8000",
+          sourceOnHandBeforeBrowser: "0",
+          destinationOnHandBeforeBrowser: "0",
+        },
+        fixture: {
+          sourceBranchId: branches[0].id,
+          destinationBranchId: branches[1].id,
+          sourceWarehouseId: source.id,
+          destinationWarehouseId: destination.id,
+          productId: product.id,
+          unitId: unit.id,
+          supplierId: supplier.id,
+          customerId: customer.id,
+        },
+        completedStages: [],
+      };
+      await save();
+      return { manifest, path };
+    }
 
     if (scenarioName === "document-states") {
       await seedDocumentStates(api, manifest, save, {
@@ -1071,6 +1102,72 @@ export async function verifyQaRun(env = process.env) {
       checks: verified.checks,
       replay: verifyAuthorizationScenarioResult(replay),
     };
+  }
+  if (scenarioName === "operational-browser") {
+    const fixture = manifest.scenarioResult?.fixture;
+    if (!fixture || manifest.stage !== "ready-for-browser")
+      throw new Error(
+        "Operational browser manifest is not at the fixture-ready stage",
+      );
+    const [product, supplier, customer, source, destination] =
+      await Promise.all([
+        api.get(`${ROOT}/catalog/products/${fixture.productId}`),
+        api.get(`${ROOT}/procurement/suppliers/${fixture.supplierId}`),
+        api.get(`${ROOT}/sales/customers/${fixture.customerId}`),
+        api.get(`${ROOT}/warehouses/${fixture.sourceWarehouseId}`),
+        api.get(`${ROOT}/warehouses/${fixture.destinationWarehouseId}`),
+      ]);
+    if (
+      product.organizationId !== organization.id ||
+      product.status !== "ACTIVE"
+    )
+      throw new Error(
+        "Operational fixture product is outside the active QA organization",
+      );
+    const sourceBalances = list(
+      await api.get(
+        `/inventory/warehouses/${source.id}/balances?${qp({ productId: product.id, page: 1, page_size: 10 })}`,
+      ),
+    );
+    const destinationBalances = list(
+      await api.get(
+        `/inventory/warehouses/${destination.id}/balances?${qp({ productId: product.id, page: 1, page_size: 10 })}`,
+      ),
+    );
+    const sourceOnHand =
+      sourceBalances.find((row) => row.productId === product.id)?.onHand ?? "0";
+    const destinationOnHand =
+      destinationBalances.find((row) => row.productId === product.id)?.onHand ??
+      "0";
+    if (scaled(sourceOnHand, 6) !== 0n || scaled(destinationOnHand, 6) !== 0n)
+      throw new Error(
+        "Operational browser fixture product must have zero opening stock",
+      );
+    const result = {
+      runId,
+      organizationId: organization.id,
+      stage: manifest.stage,
+      checks: {
+        productTenant: true,
+        supplierTenant: supplier.organizationId === organization.id,
+        customerTenant: customer.organizationId === organization.id,
+        warehousesDistinct: source.id !== destination.id,
+        zeroOpeningStock: true,
+        noSeededTransactions:
+          manifest.resources.purchaseOrders.length === 0 &&
+          manifest.resources.transfers.length === 0 &&
+          manifest.resources.salesOrders.length === 0,
+      },
+      openingBalances: {
+        source: String(sourceOnHand),
+        destination: String(destinationOnHand),
+      },
+    };
+    if (!Object.values(result.checks).every(Boolean))
+      throw new Error(
+        "Operational browser fixture failed tenant or transaction validation",
+      );
+    return result;
   }
   const ids = manifest.scenario;
   if (!ids) throw new Error("Manifest has no completed operational scenario");

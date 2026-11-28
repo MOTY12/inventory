@@ -1,5 +1,11 @@
 # Finance browser acceptance
 
+## Latest run checkpoint (2026-11-28)
+
+- Isolated PostgreSQL tests in the explicit opt-in full suite passed, including invoice issuance, partial payment, reversal/replacement, audit and inventory non-mutation cases. This does not establish browser acceptance.
+- Finance Playwright discovery finds one test. It has not been executed. Current preflight's infrastructure and migration checks pass, but the configured account is not an active OWNER/member of the approved QA organization; do not seed until that exact account path is fixed.
+- No finance QA fixture, invoice/payment record, PDF download or business data was mutated or captured in this session.
+
 The Playwright finance test is intentionally opt-in. It operates only on an approved `document-states` QA manifest and its run-scoped `browserAcceptanceOrder`; it rejects a mismatched organization or missing fixture before opening the application. Preflight must return READY before fixture creation.
 
 ```bash

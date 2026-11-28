@@ -1,6 +1,7 @@
 # Decisions log
 
 ## Confirmed for planning
+
 - **DEC-001 (2026-10-31):** Start with a TypeScript modular monolith, Next.js + NestJS + PostgreSQL/Prisma; Redis/BullMQ for jobs; Docker/AWS-compatible runtime. Rationale: requested preferred stack and simpler transactional inventory MVP.
 - **DEC-002 (2026-10-31):** No application code before owner plan review/approval. Explicit initial task is research/planning only.
 - **DEC-003 (2026-10-31):** REA webpage inspection blocked by unreachable default CDP endpoint. Use official public docs and label fallback; do not reconfigure Chrome.
@@ -12,12 +13,18 @@
 - **DEC-009 (2026-11-01, provisional implementation default):** When a non-admin member with location-management capability creates a warehouse, automatically grant that creator access to the new warehouse only. The API stores the grant in the same transaction as warehouse creation and audit logging. This allows scoped location managers to use what they create without broadening access to other warehouses. It is an implementation default, not a validated business requirement; revisit before pilot if the owner-approval workflow requires a different assignment rule.
 
 ## Provisional implementation assumptions (not validated business requirements)
+
 - Moving weighted-average costing, strict no-negative-available default, and reservation on order confirmation per DEC-007.
 - Email/password, JWT access and rotating/revocable refresh sessions; MFA designed for but enforcement deferred.
 - Organization-scoped data with composite constraints and mandatory tenant context. RLS/support access are deferred review items.
 - Configurable deployment region; no production data-residency claim.
 
+## QA implementation decisions
+
+- **DEC-011 (2026-11-28, test-safety implementation choice):** Use a separate `operational-browser` run manifest that prepares only unique masters and verifies zero opening stock. Do not reuse the API `baseline`, which already posts a lifecycle. On browser failure after a mutation, fail closed and inspect authoritative state before retry rather than automatically replaying an ambiguous command. This is a QA recovery limitation, not a business workflow policy; improve resumability only with exact persisted-state recovery.
+
 ## Open decisions
+
 Remaining material decisions: initial customer segment, product name/branding, pricing/subscription limits, production hosting/data-residency commitments, MFA enforcement, RLS and support access. Statutory invoice fields/rates and production use remain subject to accountant/legal review; no compliance claim is made. Use the defaults above only for reversible implementation; flag changes before customer commitments or changes to the security boundary.
 
 ## SALES-004 owner approval (2026-11-24; DEC-010)

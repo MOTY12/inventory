@@ -2,17 +2,17 @@
 
 **Updated:** 2026-11-28 (Africa/Lagos)
 
-## Current checkpoint — report browser acceptance implementation
+## Current checkpoint — operational browser acceptance implementation
 
-- Repository: `/Users/newuser/Documents/GitHub/inventory`; branch `develop`; starting HEAD `9990df9`. Worktree began clean. New QA suite and checkpoint changes are now uncommitted; no commit, push, or deployment.
-- Roadmap remains **30/47**. SALES-004, REPORT-002 and QUALITY-001 remain IN_PROGRESS. SALES-004 still needs authenticated browser/PDF/payment/reversal/reconciliation/inventory non-mutation evidence. REPORT-002 remains dependency-gated by SALES-004 and PROCUREMENT-003.
-- This session added shared safe QA manifest/sign-in helpers, a manifest-scoped reporting Playwright test, `qa:e2e:reports`, an export-ID locator attribute, and focused exact-decimal CSV/API reconciliation regression tests. The browser suite covers report summary/detail/aging pages, supported date/branch/warehouse/currency/status/search/sort filters, and UI download/reconciliation for all eight financial-export fixtures across NGN and USD.
-- `npm run qa:test`: 29 passed, 0 failed, 0 skipped. Default `npm test`: 62 API/shared passed, 4 web passed, 0 failed; 3 opt-in PostgreSQL suites skipped. Typecheck, lint, format check and production build passed (31 routes); `git diff --check` passed. Finance and report Playwright discovery each found one test; neither was executed.
-- `npm run qa:preflight` failed: API readiness and frontend checks returned `fetch failed`; PostgreSQL identity/membership, Redis and S3Mock loopback probes returned connection errors/EPERM; migration status could not be verified. Current OWNER eligibility could not be tested. A prior preflight found the configured login was not an active OWNER of the approved QA workspace; owner-selected remediation remains use of that existing OWNER account's credentials. No fixtures or business records were created/changed.
-- `npm audit --json` failed because DNS lookup for `registry.npmjs.org` returned `ENOTFOUND`. This session could not identify current advisory IDs or affected packages; no dependency changes were made. Review remains under QUALITY-002.
-- **No task count change:** 30/47. Existing SALES-004 explicit PostgreSQL result 4/4 belongs to the prior checkpoint; no PostgreSQL integration suite was run this session. No actual browser, PDF or CSV file was captured. No migration was run.
+- Repository: `/Users/newuser/Documents/GitHub/inventory`; branch `develop`; starting HEAD `8ad0689`. Worktree was clean at start; this session's source/tests/docs are uncommitted. No commit, push or deployment.
+- Roadmap remains **30/47**. SALES-004, REPORT-002 and QUALITY-001 remain IN_PROGRESS. No task's live browser acceptance criteria were closed.
+- Added a distinct `operational-browser` QA scenario that seeds only run-scoped master data and leaves two warehouses and the product with zero opening stock; added fixture validation, a Playwright purchasing → transfer → reservation/picking/fulfillment test, run manifest document/stage recording, and an exact-decimal ledger/balance reconciliation utility with regression tests. Added `qa:e2e:operations` and three test guides. This browser workflow and its retry/recovery behavior remain unexecuted; the test fails closed on a previously mutated run pending manual persisted-state inspection.
+- `npm run qa:test`: 33 passed, 0 failed, 0 skipped. Normal `npm test`: 62 backend/shared passed, 4 web passed; 3 opt-in PostgreSQL suites were skipped. Final explicit `RUN_POSTGRES_INTEGRATION=1 npm test` with approved loopback access: 89 passed, 0 failed, 0 skipped, including isolated PostgreSQL inventory/catalog/procurement/transfer/sales/auth/tenant/invoice/report integration and stable two-page report movement pagination. Typecheck, lint, format check, production build (31 routes) passed. Finance, report and operations Playwright `--list` each found one test; none were executed. `git diff --check` passed.
+- Current escalated `npm run qa:preflight`: API, DB/workspace identity, Redis, object storage, frontend login and migration status READY; exact QA owner membership and authenticated org access FAILED because configured login is not an active OWNER/member of the approved QA organization. No scenario was seeded and no business data changed. The standard sandbox preflight additionally reports network EPERM/fetch failures.
+- Both `npm audit --json` and `npm audit --omit=dev --audit-level=high` failed at registry DNS (`ENOTFOUND registry.npmjs.org`); advisory IDs and dependency paths remain unknown. No dependency changes.
+- **No task count change: 30/47.** SALES-004 finance browser/PDF/payment acceptance, REPORT-002 browser/multi-page UI/authorization/performance acceptance, and QUALITY-001 end-to-end inventory + finance/report reconciliation remain open. API pagination/order/no-duplicate behavior now has isolated PostgreSQL coverage. No real browser, PDF, CSV or operational inventory reconciliation was captured. No migrations run in this session.
 
-Next: restore local services, configure the existing active QA OWNER in ignored `.env`, rerun preflight, complete SALES-004 browser acceptance, then execute the new report suite from a verified `financial-exports` run. Full exact commands and known gaps are in `docs/progress/next-session.md`.
+Next: use the owner-selected existing active QA OWNER credentials in ignored `.env`, rerun preflight and proceed only when READY; run SALES-004 and REPORT-002 manifests/suites; then seed and run the new `operational-browser` suite. Exact commands and blockers are in `docs/progress/next-session.md`.
 
 Historical notes below this checkpoint are retained for audit context; this checkpoint and the latest session-log entry are authoritative.
 
@@ -104,7 +104,6 @@ Changed source files: `scripts/qa/manifest.mjs`, `scripts/qa/workflow.mjs`, `scr
 - No stock count was created or posted. Chrome was at the sign-in redirect; visual, responsive, RBAC, ledger reconciliation, and retry acceptance remain pending.
 - Sequential typecheck, lint, formatting, tests (60 API/shared + 2 web passed; 3 opt-in PostgreSQL skipped), and build (29 routes) passed; no UI-specific regression tests exist.
 - Phase B implementation is complete in source, acceptance is not complete. Backend roadmap remains 30/47. Next is authenticated verification, then shared document forms and PO/transfer/SO creation/detail work.
-
 
 ## Phase C document workflow redesign (2026-11-26)
 
