@@ -31,6 +31,10 @@ import {
 } from "./organization.dto";
 import { RequireCapabilities, RoleCapabilityGuard } from "./access-policy";
 import { OrganizationService } from "./organization.service";
+import {
+  BusinessRateLimit,
+  BusinessRateLimitGuard,
+} from "../common/rate-limiting/business-rate-limit.guard";
 
 @ApiTags("organizations")
 @ApiBearerAuth()
@@ -163,8 +167,13 @@ export class OrganizationController {
 
   @Post("current/invitations")
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(OrganizationContextGuard, RoleCapabilityGuard)
+  @UseGuards(
+    OrganizationContextGuard,
+    RoleCapabilityGuard,
+    BusinessRateLimitGuard,
+  )
   @RequireCapabilities("members:manage")
+  @BusinessRateLimit("invitationCreate")
   @ApiOperation({
     summary: "Invite a verified user to the active organization",
   })

@@ -1,7 +1,7 @@
 # Tenant isolation and security review
 
-**Review date:** 2026-11-28
-**Repository:** `develop`; current implementation session started at `61c7028` (security updates are uncommitted)
+**Review date:** 2026-11-29
+**Repository:** `develop`; current security slice started at clean HEAD `abd40c6` (changes below are uncommitted)
 **Status:** REVIEW IN PROGRESS — implementation controls and isolated tests reviewed; dependency advisory verification remains blocked.
 
 ## Scope and threat model
@@ -39,7 +39,7 @@ Express explicitly trusts no proxy by default. `API_TRUSTED_PROXIES` can list ex
 
 - Dependency advisory details and remediation are pending registry access; this prevents QUALITY-002 closure under its no-unresolved-high acceptance gate.
 - Current rate-limiting implementation and limitations are recorded in the dated section below; it covers auth endpoints and has local cross-process evidence, but it is not a production deployment or capacity test.
-- CSP requires a nonce-compatible Next.js strategy and Swagger-specific verification. Current browser headers are defense-in-depth, not a complete CSP policy.
+- CSP is now configured; see the 2026-11-29 section and `content-security-policy.md`. Local public-page acceptance does not cover authenticated operations or production deployment.
 - PostgreSQL RLS and privileged support access remain deferred decisions in `docs/progress/decisions.md`; do not add a bypass or assume a support role.
 - Production email, TLS/proxy configuration, secret management, object-store IAM, audit alerting, backup encryption/retention, MFA enforcement and Nigerian privacy/compliance review remain deployment/release work.
 - INV-010 still lacks real browser/component event acceptance. QUALITY-003 queue and object recovery drills now pass locally (see `docs/operations/backup-restore.md`), but production off-host replication and approved RPO/RTO/retention/residency/key policy remain unverified/open.
@@ -51,6 +51,15 @@ Implemented Redis atomic sorted-set sliding-window limits for all seven auth ope
 Evidence on a temporary nonpersistent local Redis: Redis/store integration and two-API HTTP integration passed **2/2**. Forty concurrent operations across two separate store connections allowed exactly seven; expiry restored allowance; connection failure was bounded. Two actual Nest API processes shared an IP limit; 10 sequential requests were allowed across them, then 30 concurrent requests split between them resulted in exactly 10 requests not rejected and 20 HTTP 429. A trusted loopback peer with a forwarded chain resolved to the same rightmost untrusted client across instances. The API authentication call subsequently reached a deliberately unreachable disposable test database; this test validates limiter behavior, not successful sign-in. Focused auth/rate tests passed 8/8; web retry-message tests 2/2; default app test 65 backend/shared pass, 5 opt-in suites skipped, web 6/6; full API contract 13/13; `npm run qa:test` 33/33; typecheck, lint, formatting and production build passed. Explicit PostgreSQL tests remain blocked (65 passed, 3 failed due connection refused 5433, 2 skipped); no DB writes occurred.
 
 Limits: reconnect-and-resume after Redis recovery is not yet covered. Rate-limit policies are not yet applied to invitations/imports/report-export creation. Per-key entry count and TTL are bounded, but total key cardinality is proportional to distinct active IP/account identifiers; production Redis max-memory/eviction and monitoring must be set with awareness that BullMQ also uses Redis. No production capacity claim. npm registry audits still fail `ENOTFOUND`; advisory risk is unknown. CSP and broader authorization/revocation matrix remain outstanding, so QUALITY-002 stays IN_PROGRESS.
+
+## Distributed recovery, business abuse controls and CSP update (2026-11-29)
+
+- Added five configurable business policies for invitation creation, product/opening-balance import previews, report export creation, and export retry. `BusinessRateLimitGuard` runs after route access-token, active membership, and capability checks, uses HMAC’d verified user/organization IDs, reuses the existing Redis store, returns generic 429 plus `Retry-After`, and fails closed with 503. Export polling and ordinary CRUD are unaffected. This is abuse protection, not a billing quota.
+- Added a controlled Redis restart test using one limiter client and a disposable Redis instance with persistence disabled; it proves bounded failure, reconnection, and post-recovery atomic enforcement. The existing store/multi-process Redis tests passed against a separate disposable nonpersistent server. No shared Redis was stopped or flushed.
+- Added Next 16 proxy nonce CSP, report-only/enforce modes, per-request no-store HTML, exact optional API-origin allowance, and a separate Nest Swagger CSP. Production defaults to report-only and refuses `off`; no enforcement claim is made for production. All app routes now render dynamically to generate nonce-bearing HTML. The single inline-style reports bar was converted to SVG so application pages require no unsafe-inline style exception. Swagger retains inline-style allowance only on its route because the installed Swagger HTML embeds styles.
+- CSP browser acceptance against the local production build passed **2/2** in enforcement mode and **2/2** in report-only mode. Public login, register navigation and forgot-password pages hydrated without CSP violations; unique server nonces replaced client nonce/policy attempts; no-store was present; a controlled inline script was blocked in enforce and reported/executed in report-only. API calls to port 4000 failed because API was not running; authenticated page and business workflow CSP acceptance remains unverified.
+- Focused business limiter tests passed **5/5**; auth/rate focused tests passed **8/8**; default `npm test` passed **70**, failed **0**, skipped **6** (3 PostgreSQL suites, 3 Redis opt-in suites); web tests passed **8/8**. QA harness **33/33**, typecheck, lint, env validation, format check, and full build passed. Redis recovery test passed **1/1**; existing Redis store and two-process tests passed **2/2**. Docker daemon unavailable and PostgreSQL at port 5433 refused connections; PostgreSQL-enabled acceptance was not rerun successfully.
+- `npm audit` remains blocked by registry DNS in the prior checkpoint; current advisory data remains unknown. Authorization matrix, immediate access revocation integration, Redis production capacity/alerts, and configured production proxy acceptance remain open. QUALITY-002 stays IN_PROGRESS; roadmap count stays **30/47**.
 
 ## Prior review follow-up (historical; see latest Redis section below)
 

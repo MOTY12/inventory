@@ -27,7 +27,10 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix("api/v1");
   app.use((_request: Request, response: Response, next: NextFunction) => {
+    const isSwagger =
+      _request.path === "/api/docs" || _request.path.startsWith("/api/docs/");
     response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Cache-Control", "private, no-store");
     response.setHeader("X-Frame-Options", "DENY");
     response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     response.setHeader(
@@ -36,6 +39,12 @@ async function bootstrap(): Promise<void> {
     );
     response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    response.setHeader(
+      "Content-Security-Policy",
+      isSwagger
+        ? "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+        : "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    );
     if (process.env.NODE_ENV === "production") {
       response.setHeader(
         "Strict-Transport-Security",

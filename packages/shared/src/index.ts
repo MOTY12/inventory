@@ -140,6 +140,97 @@ export const localEnvironmentSchema = z.object({
     .min(1000)
     .max(3600000)
     .optional(),
+  RATE_LIMIT_BUSINESS_INVITATION_CREATE_USER_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_INVITATION_CREATE_ORGANIZATION_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_INVITATION_CREATE_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(3600000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_PRODUCT_IMPORT_PREVIEW_USER_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_PRODUCT_IMPORT_PREVIEW_ORGANIZATION_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_PRODUCT_IMPORT_PREVIEW_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(3600000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_OPENING_BALANCE_IMPORT_PREVIEW_USER_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_OPENING_BALANCE_IMPORT_PREVIEW_ORGANIZATION_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_OPENING_BALANCE_IMPORT_PREVIEW_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(3600000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_REPORT_EXPORT_CREATE_USER_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_REPORT_EXPORT_CREATE_ORGANIZATION_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_REPORT_EXPORT_CREATE_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(3600000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_REPORT_EXPORT_RETRY_USER_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_REPORT_EXPORT_RETRY_ORGANIZATION_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100000)
+    .optional(),
+  RATE_LIMIT_BUSINESS_REPORT_EXPORT_RETRY_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(3600000)
+    .optional(),
+  CSP_MODE: z.enum(["off", "report-only", "enforce"]).default("off"),
   S3_REGION: z.string().min(1).default("us-east-1"),
   S3_ENDPOINT: z.string().url().default("http://127.0.0.1:9090"),
   S3_ACCESS_KEY_ID: z.string().min(1).default("inventory-local-access"),

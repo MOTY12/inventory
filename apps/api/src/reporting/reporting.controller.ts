@@ -28,6 +28,10 @@ import { ReportingService } from "./reporting.service";
 import { ReportExportsService } from "./report-exports.service";
 import { CreateReportExportDto } from "./report-exports.dto";
 import { PaginationQueryDto } from "../common/pagination-query.dto";
+import {
+  BusinessRateLimit,
+  BusinessRateLimitGuard,
+} from "../common/rate-limiting/business-rate-limit.guard";
 
 @ApiTags("reports")
 @ApiBearerAuth()
@@ -41,6 +45,8 @@ export class ReportingController {
   ) {}
 
   @Post("exports")
+  @UseGuards(BusinessRateLimitGuard)
+  @BusinessRateLimit("reportExportCreate")
   @ApiOperation({ summary: "Queue a private asynchronous CSV report export" })
   createExport(
     @Body() body: CreateReportExportDto,
@@ -64,6 +70,8 @@ export class ReportingController {
   }
 
   @Post("exports/:exportId/retry")
+  @UseGuards(BusinessRateLimitGuard)
+  @BusinessRateLimit("reportExportRetry")
   retryExport(
     @Param("exportId", ParseUUIDPipe) id: string,
     @Req() request: OrganizationRequest,

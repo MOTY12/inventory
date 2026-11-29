@@ -35,11 +35,11 @@ async function waitForApi(baseUrl, child) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
-  throw new Error("API instance did not become ready");
+  throw new Error(`API instance did not become ready: ${child.testOutput ?? "no startup output"}`);
 }
 
 function startApi(port, namespace) {
-  return spawn(process.execPath, ["dist/main.js"], {
+  const child = spawn(process.execPath, ["dist/main.js"], {
     cwd: new URL("..", import.meta.url),
     env: {
       ...process.env,
@@ -57,8 +57,15 @@ function startApi(port, namespace) {
       RATE_LIMIT_LOGIN_ACCOUNT_MAX: "100",
       API_TRUSTED_PROXIES: "127.0.0.1",
     },
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  child.testOutput = "";
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding("utf8").on("data", (chunk) => {
+      child.testOutput += chunk;
+    });
+  }
+  return child;
 }
 
 test(
@@ -117,7 +124,7 @@ test(
       );
       const body = await limited.json();
       assert.equal(body.error.code, "RATE_LIMITED");
-      assert.equal(body.error.message, "Too many authentication attempts");
+      assert.equal(body.error.message, "Too many requests");
       assert.match(body.error.request_id, /^[0-9a-f-]{36}$/);
 
       const concurrent = await Promise.all(

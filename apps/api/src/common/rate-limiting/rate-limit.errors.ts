@@ -7,7 +7,7 @@ import {
 export class RateLimitExceededException extends HttpException {
   constructor(readonly retryAfterSeconds: number) {
     super(
-      { code: "RATE_LIMITED", message: "Too many authentication attempts" },
+      { code: "RATE_LIMITED", message: "Too many requests" },
       HttpStatus.TOO_MANY_REQUESTS,
     );
   }
@@ -16,6 +16,6 @@ export class RateLimitExceededException extends HttpException {
 export function rateLimitUnavailableException(): ServiceUnavailableException {
   return new ServiceUnavailableException({
     code: "RATE_LIMIT_UNAVAILABLE",
-    message: "Authentication is temporarily unavailable",
+    message: "This operation is temporarily unavailable",
   });
 }

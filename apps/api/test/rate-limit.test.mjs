@@ -24,6 +24,16 @@ test("rate-limit configuration preserves the documented auth policies and valida
     windowMs: 60_000,
     accountMax: 30,
   });
+  assert.deepEqual(defaults.businessPolicies.reportExportCreate, {
+    userMax: 5,
+    organizationMax: 15,
+    windowMs: 60_000,
+  });
+  assert.equal(
+    config({ RATE_LIMIT_BUSINESS_INVITATION_CREATE_ORGANIZATION_MAX: "42" })
+      .businessPolicies.invitationCreate.organizationMax,
+    42,
+  );
   assert.equal(defaults.redis.host, "127.0.0.1");
   assert.equal(config({ RATE_LIMIT_LOGIN_MAX: "7" }).policies.login.max, 7);
   assert.throws(

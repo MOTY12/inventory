@@ -1,6 +1,25 @@
 # Next session — finish QUALITY-002 security gates
 
-Updated: 2026-11-28 (Africa/Lagos)
+Updated: 2026-11-29 (Africa/Lagos)
+
+## Latest checkpoint — business limits, CSP, Redis recovery
+
+- Started on `develop` at clean HEAD `abd40c6`. Current work is uncommitted. Do not discard or commit it without instruction; no push/deploy.
+- Implemented configurable shared Redis policies for invitations, product/opening-balance CSV previews, report export creation, and report export retry. Existing access-token, active membership and role/capability guards run before the limiter. User and active organization IDs are HMAC’d; throttle failures are generic `429` + `Retry-After`; Redis outage is fail-closed `503`. Export polling remains unthrottled. Exact defaults/configuration are in `docs/security/rate-limiting.md` and `.env.example`.
+- Same Redis client restart/recovery test passed **1/1** using its own loopback Redis process with persistence disabled. Existing Redis store + two-API integration tests passed **2/2** using a separate disposable nonpersistent Redis at port 16379. Shared Redis was not touched.
+- Implemented Next 16 nonce CSP with `CSP_MODE=off|report-only|enforce`, default local off and production report-only; production off throws. Per-page nonce replaces request-supplied nonce/policy, HTML is no-store, root layout request-header access makes all 38 routes dynamic. API JSON and Swagger have separate policies. Details/trade-offs: `docs/security/content-security-policy.md`.
+- CSP browser tests passed **2/2 enforce + 2/2 report-only** against local production build. Public login/register navigation/forgot-password rendered, generated nonces varied, client nonce spoof was replaced, no unexpected CSP event occurred; an inline probe was blocked in enforce and reported/executed in report-only. API was down, so authenticated pages, API calls, PDF/CSV downloads and business operations were not tested under CSP.
+- Final `npm test` passed: API/shared **70 passed, 0 failed, 7 skipped** (3 opt-in PostgreSQL and 4 opt-in Redis); web **8/8**. The API contract suite, including live loopback HTTP, passed with loopback-enabled execution. `npm run qa:test` **33/33**, focused business limiter **5/5**, auth/rate tests **8/8**, typecheck, lint, format, env validation, production build and `git diff --check` passed.
+- Redis recovery passed **1/1**; existing Redis store/two-API plus business policy multi-client integrations passed **3/3** against isolated disposable Redis. CSP Playwright passed **2/2 enforce + 2/2 report-only** for public pages. Explicit PostgreSQL integrations failed **3/3** before assertions because PostgreSQL at `127.0.0.1:5433` is unavailable/blocked; `qa:preflight` could not reach local services. Authenticated API/browser CSP checks and database-backed revocation remain unverified. Both npm audits previously failed `ENOTFOUND`; current advisories unknown. Roadmap **30/47**, QUALITY-002 **IN_PROGRESS**.
+
+### Exact next steps
+
+1. Restore local Docker/PostgreSQL access without resetting the database. Confirm PostgreSQL readiness and migration status; then run the opt-in PostgreSQL integration suite and `npm run qa:preflight`.
+2. Once preflight is ready, run authenticated API and browser acceptance for roles, tenant and warehouse boundaries, revocation, report-export lifecycle/downloads, and representative business workflows with CSP enforce mode. API was unavailable during public-page CSP tests; production CSP remains report-only.
+3. Retry `npm audit --json` and `npm audit --omit=dev --audit-level=high` when npm registry DNS resolves. Review exact advisories and remediate only with compatible dependencies.
+4. Confirm production Redis max-memory/eviction and alerting, actual trusted proxy configuration, and operational rate thresholds. Keep QUALITY-002 **IN_PROGRESS** and roadmap **30/47** until all security and acceptance gates pass.
+
+## Previous checkpoint — distributed authentication rate limiting
 
 ## Latest checkpoint — distributed rate limiting
 
@@ -15,14 +34,19 @@ Updated: 2026-11-28 (Africa/Lagos)
 
 ### Exact next steps
 
-1. In isolated integration coverage, start Redis after a simulated outage and verify the same client reconnects and enforces limits again; then rerun both Redis suites.
-2. Add justified configurable rate policies to expensive endpoints (invitations, imports, report export creation) using current user/org dimensions; do not invent restrictive traffic quotas.
-3. Confirm deployment-specific production Redis memory/eviction/alert policy; current application bounds per-key entries and TTL but does not cap server-wide distinct-key cardinality.
-4. Validate configured non-local trusted proxy HTTP behavior for the real deployment path; test currently uses explicitly allowlisted loopback proxy and multi-hop forwarding.
-5. Build/report-only CSP for Next dynamic pages and Swagger and browser-validate before enforcement.
-6. Retry both npm audit commands when registry DNS resolves; inspect exact advisory IDs/paths before compatible remediation.
-7. Continue SECURITY matrix and access-revocation acceptance using isolated PostgreSQL fixtures when PostgreSQL/Docker are available. Run `RUN_POSTGRES_INTEGRATION=1 npm test`; it currently fails on connection refused 127.0.0.1:5433.
-8. Re-run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, `npm run qa:test`, Redis/Postgres opt-in suites and `git diff --check` after further edits. Keep QUALITY-002 IN_PROGRESS and count 30/47 until every gate has evidence.
+1. Restore local Docker/PostgreSQL access without resetting the database. Confirm PostgreSQL readiness and migration status; then run the opt-in PostgreSQL integration suite and `npm run qa:preflight`.
+2. Once preflight is ready, run authenticated API and browser acceptance for roles, tenant and warehouse boundaries, revocation, report-export lifecycle/downloads, and representative business workflows with CSP enforce mode. API was unavailable during public-page CSP tests; production CSP remains report-only.
+3. Retry `npm audit --json` and `npm audit --omit=dev --audit-level=high` when npm registry DNS resolves. Review exact advisories and remediate only with compatible dependencies.
+4. Confirm production Redis max-memory/eviction and alerting, actual trusted proxy configuration, and operational rate thresholds. Keep QUALITY-002 **IN_PROGRESS** and roadmap **30/47** until all security and acceptance gates pass.
+
+5. In isolated integration coverage, start Redis after a simulated outage and verify the same client reconnects and enforces limits again; then rerun both Redis suites.
+6. Add justified configurable rate policies to expensive endpoints (invitations, imports, report export creation) using current user/org dimensions; do not invent restrictive traffic quotas.
+7. Confirm deployment-specific production Redis memory/eviction/alert policy; current application bounds per-key entries and TTL but does not cap server-wide distinct-key cardinality.
+8. Validate configured non-local trusted proxy HTTP behavior for the real deployment path; test currently uses explicitly allowlisted loopback proxy and multi-hop forwarding.
+9. Build/report-only CSP for Next dynamic pages and Swagger and browser-validate before enforcement.
+10. Retry both npm audit commands when registry DNS resolves; inspect exact advisory IDs/paths before compatible remediation.
+11. Continue SECURITY matrix and access-revocation acceptance using isolated PostgreSQL fixtures when PostgreSQL/Docker are available. Run `RUN_POSTGRES_INTEGRATION=1 npm test`; it currently fails on connection refused 127.0.0.1:5433.
+12. Re-run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, `npm run qa:test`, Redis/Postgres opt-in suites and `git diff --check` after further edits. Keep QUALITY-002 IN_PROGRESS and count 30/47 until every gate has evidence.
 
 ## Previous trusted-proxy checkpoint (superseded by distributed rate-limit checkpoint above)
 

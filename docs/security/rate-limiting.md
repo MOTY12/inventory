@@ -32,6 +32,22 @@ Rejected requests receive HTTP 429, the existing `RATE_LIMITED` envelope, and `R
 
 Sorted sets retain at most the configured accepted allowance per active dimension key and each key expires after its window. Total key cardinality is proportional to distinct active IP/account dimensions during a window; production Redis must have an operator-set memory limit and monitored eviction policy compatible with BullMQ. The application does not issue `FLUSH*` or change server-wide memory settings. No production capacity guarantee is claimed.
 
+The limiter reconnects through the same ioredis client after a local Redis process restarts. A gated test starts a disposable server with RDB and AOF persistence disabled, proves a successful request, stops it, verifies a bounded rejection while Redis is down, restarts it at the same loopback port, and proves the existing client resumes. It then drives 30 concurrent commands and observes the configured accepted count exactly. Counters are not expected to survive the restart because persistence is disabled in that test. The test never attaches to or stops the configured shared development Redis.
+
+## Authenticated business-operation policies
+
+The same atomic store and error handling also protect these operations. After current access-token, active-membership and route-capability guards succeed, a route guard consumes HMAC’d authenticated user and active-organization dimensions. IDs are derived from verified request context; body/header organization IDs are not used. User limits span that user's organizations; organization limits are shared by members. No IP or raw account identifier is included in these Redis keys. A failed Redis check returns 503 before the controller runs, so a blocked request cannot enqueue an export or begin file parsing.
+
+| Operation                   | User requests/window | Organization requests/window |
+| --------------------------- | -------------------: | ---------------------------: |
+| Invitation creation         |               10/min |                       30/min |
+| Product CSV preview         |                5/min |                       10/min |
+| Opening-balance CSV preview |                5/min |                       10/min |
+| Report export creation      |                5/min |                       15/min |
+| Report export retry         |               10/min |                       30/min |
+
+These are configurable safety defaults, not subscription quotas or validated production traffic commitments. Review them against workload and abuse telemetry before pilot. Ordinary export status polling and CRUD are not limited by this business limiter. Import commits continue to rely on existing idempotency and authorization behavior; no new processing quota was added there.
+
 ## Configuration
 
 - `REDIS_HOST`, `REDIS_PORT`, `REDIS_USERNAME`, `REDIS_PASSWORD`, `REDIS_TLS`
@@ -40,6 +56,7 @@ Sorted sets retain at most the configured accepted allowance per active dimensio
 - `RATE_LIMIT_REDIS_TIMEOUT_MS`
 - `RATE_LIMIT_{REGISTRATION,LOGIN,REFRESH,EMAIL_VERIFICATION,RESEND_VERIFICATION,PASSWORD_RECOVERY,PASSWORD_RESET}_{MAX,WINDOW_MS}`
 - `RATE_LIMIT_{REGISTRATION,LOGIN,RESEND_VERIFICATION,PASSWORD_RECOVERY}_ACCOUNT_MAX`
+- `RATE_LIMIT_BUSINESS_{INVITATION_CREATE,PRODUCT_IMPORT_PREVIEW,OPENING_BALANCE_IMPORT_PREVIEW,REPORT_EXPORT_CREATE,REPORT_EXPORT_RETRY}_{USER_MAX,ORGANIZATION_MAX,WINDOW_MS}`
 - `API_TRUSTED_PROXIES` (explicit exact proxy IP/CIDRs; blank trusts none)
 
 Configure only controlled reverse proxies. Express resolves `request.ip`; untrusted forwarding headers are ignored. A live test verifies the default no-proxy case and a two-process HTTP test verifies an allowlisted loopback proxy chain is used consistently in Redis keys.
@@ -47,10 +64,12 @@ Configure only controlled reverse proxies. Express resolves `request.ip`; untrus
 ## Verification
 
 - Unit tests cover policy defaults/config validation, HMAC account-key privacy, 429/retry data, and fail-closed 503 mapping.
+- Business guard tests cover independent user/organization dimensions, cross-organization user scoping, generic 429/Retry-After behavior, missing-context denial, safe 503 behavior, and attach policy only to the selected expensive mutations. An opt-in Redis test exercises organization-level atomic limits across two independent limiter store clients.
 - Local Redis integration uses a random namespace and owned keys only; it verifies concurrent allowance across two store instances, distinct sorted-set members, recovery after expiry, and a bounded connection failure.
+- `RUN_REDIS_RECOVERY=1 node --test apps/api/test/rate-limit.recovery.integration.test.mjs` verifies same-client recovery against a disposable nonpersistent Redis server.
 - A separate HTTP acceptance starts two API processes against one isolated temporary Redis instance and verifies that 10 attempts distributed across the processes are allowed and the next is rejected with `Retry-After`.
 - No shared Redis keyspace is flushed. CI skips these live Redis/API tests unless `RUN_REDIS_INTEGRATION=1` is explicitly set.
 
 ## Remaining
 
-Production Redis memory/eviction and alert configuration must be reviewed with the deployment. Broad expensive-operation rate limiting (imports, invitations and export jobs), live non-local proxy deployment verification, rate-limit metrics, and the broader QUALITY-002 authorization/dependency/CSP gates are not completed by this implementation.
+Production Redis memory/eviction and alert configuration must be reviewed with the deployment; global distinct-key cardinality remains proportional to active principals and cannot be capped by a per-key window. Import commit, upload-size abuse, live non-local proxy deployment verification, rate-limit metrics, production traffic calibration, and the broader QUALITY-002 authorization/dependency gates are not completed by this implementation. CSP modes and acceptance are recorded in `content-security-policy.md`.

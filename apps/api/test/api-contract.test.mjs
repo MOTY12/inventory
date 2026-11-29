@@ -341,7 +341,12 @@ test("running API responds with request IDs and Swagger document", async () => {
     assert.equal(response.status, 200);
     assert.match(response.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
     assert.equal(response.headers.get("x-frame-options"), "DENY");
+    assert.equal(
+      response.headers.get("content-security-policy"),
+      "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    );
     assert.equal(
       response.headers.get("referrer-policy"),
       "strict-origin-when-cross-origin",
@@ -472,6 +477,18 @@ test("running API responds with request IDs and Swagger document", async () => {
 
     const swagger = await fetch(`${baseUrl}/api/docs-json`);
     assert.equal(swagger.status, 200);
+    assert.match(
+      swagger.headers.get("content-security-policy") ?? "",
+      /default-src 'none'/,
+      "OpenAPI JSON uses the API-only restrictive policy",
+    );
+    const swaggerUi = await fetch(`${baseUrl}/api/docs`);
+    assert.equal(swaggerUi.status, 200);
+    assert.match(
+      swaggerUi.headers.get("content-security-policy") ?? "",
+      /script-src 'self'; style-src 'self' 'unsafe-inline'/,
+      "only Swagger UI receives its required inline-style exception",
+    );
     const spec = await swagger.json();
     assert.equal(spec.openapi.startsWith("3."), true);
     assert.ok(spec.paths["/api/v1/status"]);

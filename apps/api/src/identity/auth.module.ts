@@ -39,6 +39,12 @@ import { PasswordHasher } from "./password-hasher";
     AuthService,
     AccessTokenGuard,
   ],
-  exports: [AuthService, AccessTokenGuard, AccessTokenService, EMAIL_DELIVERY],
+  exports: [
+    AuthService,
+    AccessTokenGuard,
+    AccessTokenService,
+    EMAIL_DELIVERY,
+    RateLimitModule,
+  ],
 })
 export class AuthModule {}

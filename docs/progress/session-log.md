@@ -1,5 +1,14 @@
 # Session log
 
+## 2026-11-29 — QUALITY-002 business abuse limits, CSP and recovery
+
+- Resumed on `develop`, clean starting HEAD `abd40c6`; implementation and progress changes remain uncommitted. No commit/push/deploy, migration/reset, credential/account/membership change, or shared Redis mutation.
+- Implemented Redis-backed user and organization limits for invitation creation, product/opening-balance import previews, report export creation and export retry; added per-policy environment overrides and fail-closed behavior. Added isolated Redis tests for same-client outage/recovery and cross-client organization atomicity.
+- Implemented Next nonce CSP modes (`off`, `report-only`, `enforce`), per-request nonce and HTML no-store behavior, API JSON policy and scoped Swagger policy. Removed an inline report SVG style. Added CSP documentation and Playwright coverage.
+- Verification: `npm test` API/shared **70 pass, 0 fail, 7 skipped**; web **8/8** (loopback-enabled execution for live HTTP). Typecheck, lint, `format:check`, env validation, `qa:test` **33/33**, production build and `git diff --check` passed. Redis recovery **1/1**; isolated Redis store/two-API/business tests **3/3**. CSP Playwright **2/2 enforce + 2/2 report-only**. Auth pages and CSP behavior verified; API was not running, so authenticated pages/business/downloads under CSP remain untested.
+- Explicit PostgreSQL opt-in integrations **3/3 failed before assertions** because configured `127.0.0.1:5433` was unavailable/blocked. Docker daemon unavailable; QA preflight could not reach local services. npm audits failed with `ENOTFOUND registry.npmjs.org`, so current advisory state is unknown. No DB integration gate is claimed as passing.
+- QUALITY-002 stays **IN_PROGRESS**, roadmap stays **30/47**. Unit auth revocation cases passed, but PostgreSQL-backed session/tenant revocation acceptance remains blocked. See current-state and next-session for exact resumption steps.
+
 # 2026-11-28 — QUALITY-002 distributed auth rate limiting
 
 - Started at `develop` HEAD `61c7028` with a clean worktree. Preserved the prior committed trusted-proxy work. Declared existing installed `ioredis@5.10.1` as a direct API dependency. Added config/validation, a reusable Redis rate-limit module/store/service, sorted-set Lua sliding window using Redis `TIME`, HMAC’d IP/account keys, seven auth policy defaults and overrides, bounded connection/command timeouts, reconnect backoff, safe structured failure/recovery logs, 503 fail-closed behavior, 429 with precise `Retry-After`, awaited auth routes, and web retry guidance. Added four security documents and updated architecture, decision, task/progress records. No migrations or business changes.

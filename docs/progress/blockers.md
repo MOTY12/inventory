@@ -1,15 +1,23 @@
 # Blockers and constraints
 
-**Updated 2026-11-28 (Africa/Lagos).** Services are available after restarting the API; the configured QA identity is not an active OWNER/member of the approved QA organization. Older environment failures below are historical.
+**Updated 2026-11-29 (Africa/Lagos).** The latest inspection found Docker unavailable and PostgreSQL on port 5433 not responding; authenticated API/browser acceptance is therefore blocked in this execution. Older environment observations below are historical.
 
-## Security hardening checkpoint (2026-11-28)
+## Latest security and environment checkpoint (2026-11-29)
+
+- Redis automatic recovery passed against the test's own disposable nonpersistent Redis; existing Redis store and two-API integrations passed on a separate temporary instance. Do not stop or flush the shared local Redis.
+- Business rate limits now cover invitations, product/opening-balance preview uploads, export creation and retry. Unit tests pass; a separate Redis integration verifies shared organization allowance across independent limiter clients. PostgreSQL-backed authenticated endpoint acceptance is pending.
+- CSP is implemented and local public-page browser tests passed in both report-only and enforced modes. API was not running, so authenticated screens, report downloads and financial workflows were not checked under CSP. Production remains report-only until those workflows pass.
+- `docker info` cannot connect to the Docker daemon; `pg_isready -h 127.0.0.1 -p 5433` reports no response. Do not classify PostgreSQL tests as passing. Do not reset data or alter credentials/memberships.
+- Current registry-backed dependency audit must be retried; the last recorded attempts failed with `ENOTFOUND registry.npmjs.org`, so advisory state remains unknown.
+
+## Security hardening checkpoint (2026-11-28; superseded)
 
 - API trusted-proxy handling now defaults to no trusted forwarding headers. Explicit `API_TRUSTED_PROXIES` IP/CIDR configuration is validated and documented. Focused test and live untrusted-forwarded-header HTTP test passed (13/13 API contract tests under loopback-enabled execution). Live trust behavior for configured production proxy ranges remains unverified.
-- Distributed Redis-backed auth limits are implemented and locally tested across API processes. Remaining QUALITY-002 blockers: Redis restore/reconnection after an outage is unverified; invitations/imports/export endpoints do not yet have configured policies; aggregate keyspace needs deployment Redis max-memory/eviction policy; CSP is absent; full authorization/revocation matrix and current npm advisories remain unverified. No production-safe status is claimed.
+- At that checkpoint, Redis recovery, business policies and CSP had not yet been implemented. Current state is above; full authorization/revocation, Redis production capacity, dependency audit and authenticated browser acceptance remain open.
 - PostgreSQL is unavailable in this execution context: explicit integration tests refused `127.0.0.1:5433`; Docker daemon unavailable. The requested PostgreSQL suite is not a pass (65 pass, 3 fail, 2 skip).
 - Re-run of npm audit has not yet occurred in this session; previous registry `ENOTFOUND` remains historical, current advisory status unknown.
 
-## Current QA environment and identity blocker (2026-11-28)
+## QA environment and identity evidence (2026-11-28; historical)
 
 - Latest escalated `npm run qa:preflight`: API readiness, database/workspace identity, Redis, object storage, frontend login and migration status READY; `qa-owner-membership` and `qa-owner-authentication` FAILED because the configured account is not an active OWNER/member of the exact approved QA organization. Standard sandbox preflight additionally reports EPERM/fetch failures. Do not seed.
 - A prior preflight found the configured account authenticates but is not an active OWNER of the exact approved QA workspace. The owner selected using the existing workspace OWNER credentials. Once services are available, update `QA_EMAIL`/`QA_PASSWORD` in ignored `.env` for that existing OWNER. Do not reset credentials, change membership, create an account, or print secrets.
@@ -57,8 +65,8 @@
 
 ## Production hardening and policy gates
 
-- Production email remains open. Distributed authentication rate limiting has a tested implementation; broader expensive-operation policies and deployment Redis capacity/recovery verification remain open.
-- CSP is not configured; add only with a nonce-compatible Next.js plan and verified Swagger behavior. Baseline browser response headers are now configured for the API and web app.
+- Production email remains open. Authentication and selected expensive-operation rate policies are tested, including isolated Redis recovery and cross-client behavior. Production Redis capacity/eviction/alerting and deployment-specific proxy verification remain open.
+- CSP nonce middleware and separate Swagger/API response policies are implemented; public-page Playwright checks passed in report-only and enforce modes. Authenticated workflow/download coverage is still required before production enforcement; see `docs/security/content-security-policy.md`.
 - Open material decisions are in `docs/progress/decisions.md`: target segment/brand, tax/invoice requirements, pricing/limits, production residency/hosting commitments, MFA enforcement, RLS and privileged support access. Keep dependent work gated.
 - RPO/RTO targets for QUALITY-003 are not approved. Measure local backup/restore behavior but do not invent customer-facing service objectives.
 - Browser E2E, pilot and production release checks remain outstanding.

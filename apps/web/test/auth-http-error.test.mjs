@@ -4,7 +4,7 @@ import { apiRequestErrorMessage } from "../src/features/auth/http-error.ts";
 
 test("rate-limited authentication provides the server retry delay", () => {
   assert.equal(
-    apiRequestErrorMessage(429, "17", "Too many authentication attempts"),
+    apiRequestErrorMessage(429, "17", "Too many requests"),
     "Too many attempts. Please try again in 17 seconds.",
   );
   assert.equal(

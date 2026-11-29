@@ -1173,11 +1173,22 @@ function Breakdown({
               </span>
             </div>
             <div className="breakdown-track">
-              <i
-                style={{
-                  width: `${Math.min(100, Math.max(2, (Number(row.value) / max) * 100))}%`,
-                }}
-              />
+              <svg
+                className="breakdown-bar"
+                viewBox="0 0 100 6"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={`${row.label}: ${row.value}`}
+              >
+                <rect
+                  width={Math.min(
+                    100,
+                    Math.max(2, (Number(row.value) / max) * 100),
+                  )}
+                  height="6"
+                  rx="3"
+                />
+              </svg>
             </div>
           </div>
         ))

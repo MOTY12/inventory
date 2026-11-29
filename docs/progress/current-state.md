@@ -1,6 +1,21 @@
 # Current state
 
-**Updated:** 2026-11-28 (Africa/Lagos)
+**Updated:** 2026-11-29 (Africa/Lagos)
+
+## Latest checkpoint — QUALITY-002 business throttles, CSP, and Redis recovery
+
+- Repository `/Users/newuser/Documents/GitHub/inventory`, branch `develop`; started at `abd40c6` with a clean worktree. Current code/tests/docs are uncommitted; no commit, push, or deployment.
+- Added Redis-backed business rate policies for invitation creation, product and opening-balance CSV previews, report export creation, and export retry. Guard order is access token → active tenant membership/capability → business limiter → interceptor/controller. It derives HMAC’d user/active organization IDs, preserves authorization and idempotency, does not limit status polling, returns generic `429` with `Retry-After`, and fails closed with `503` if Redis is unavailable. Defaults are configurable operational abuse controls, not product quotas.
+- Added same-client Redis outage/recovery integration. Against its own nonpersistent Redis process, the same client recovered after stop/restart and enforced a 30-way concurrent limit exactly (**1/1**). Existing Redis store and multi-API tests passed **2/2** against a separate temporary Redis at 16379. No shared Redis was stopped or flushed.
+- Added nonce CSP via Next 16 `src/proxy.ts`, report-only/enforce/off mode validation, secure per-request nonces, replacement of inbound CSP/nonce headers, same-origin policy with exact configured API origin support, and `private, no-store` HTML. Production defaults to report-only and cannot use off. Root layout reads request headers, making all 38 App Router routes dynamically rendered; static assets remain cacheable. Removed the only dynamic inline style. Nest API JSON uses a restrictive default policy; Swagger has a route-specific style exception only.
+- Public page Playwright acceptance passed **2/2** in enforce and **2/2** in report-only mode. Login, registration navigation, forgot-password hydration, no unexpected CSP events, per-request nonce, spoofed-header replacement, no-store, enforce blocking and report-only reporting were verified. API was not running on port 4000 during this browser check; authenticated business pages, downloads, and API connectivity under CSP remain unverified.
+- Verification: final `npm test` passed: API/shared **70 passed, 0 failed, 7 skipped** (3 opt-in PostgreSQL, 4 opt-in Redis); web **8/8**. The API contract suite, including live loopback HTTP, passed on an approved loopback-enabled run. Focused business limiter **5/5**; auth/rate focused **8/8**; Redis recovery **1/1**; three Redis store/multi-API/business policy integrations **3/3**; QA harness **33/33**; typecheck, lint, format, environment validation, production build and `git diff --check` passed. CSP Playwright passed **2/2 enforce + 2/2 report-only**.
+- Docker daemon unavailable; PostgreSQL `127.0.0.1:5433` did not respond. Explicit PostgreSQL integration run failed **3/3** before assertions from unavailable/blocked local connections; no DB integration is counted as passing. `npm run qa:preflight` could not reach local services. Both npm audit commands remain unverified after registry DNS failure; current advisory status is unknown. Auth revocation unit cases passed in the default suite; PostgreSQL-backed revocation/isolation and authenticated browser acceptance remain blocked.
+- QUALITY-002 remains **IN_PROGRESS**, roadmap remains **30/47**. No migration, QA seed, credential, membership, or business-data changes.
+
+Next: restore local Docker/PostgreSQL access without resetting data, then rerun opt-in PostgreSQL suites and `npm run qa:preflight`. When ready, execute authenticated API/browser security, revocation, export lifecycle/download, and representative business acceptance under CSP enforce mode. Retry npm audits when registry DNS works; review production Redis max-memory/eviction, alerting, proxy configuration and policy thresholds. Keep production CSP report-only and QUALITY-002 IN_PROGRESS until all gates pass.
+
+## Previous checkpoint — distributed auth rate limiting (2026-11-28)
 
 ## Latest checkpoint — QUALITY-002 distributed auth rate limiting
 

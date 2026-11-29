@@ -3140,11 +3140,13 @@ select {
   border-radius: 99px;
   background: #edf2ee;
 }
-.breakdown-track i {
+.breakdown-bar {
   display: block;
+  width: 100%;
   height: 100%;
-  border-radius: inherit;
-  background: var(--forest);
+}
+.breakdown-bar rect {
+  fill: var(--forest);
 }
 .report-panel {
   padding: 18px;

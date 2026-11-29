@@ -25,6 +25,10 @@ import {
   OrganizationRequest,
 } from "../organizations/organization-context.guard";
 import { ImportsService } from "./imports.service";
+import {
+  BusinessRateLimit,
+  BusinessRateLimitGuard,
+} from "../common/rate-limiting/business-rate-limit.guard";
 
 type UploadedCsv = {
   originalname: string;
@@ -79,6 +83,8 @@ export class ImportsController {
   }
 
   @Post("products/preview")
+  @UseGuards(BusinessRateLimitGuard)
+  @BusinessRateLimit("productImportPreview")
   @RequireCapabilities("catalog:write")
   @UseInterceptors(
     FileInterceptor("file", {
@@ -103,6 +109,8 @@ export class ImportsController {
   }
 
   @Post("opening-balances/preview")
+  @UseGuards(BusinessRateLimitGuard)
+  @BusinessRateLimit("openingBalanceImportPreview")
   @RequireCapabilities("inventory:write")
   @UseInterceptors(
     FileInterceptor("file", {
