@@ -1,7 +1,7 @@
 # Tenant isolation and security review
 
 **Review date:** 2026-11-28
-**Repository:** `develop`; current checkpoint started at `72db196` (security updates are uncommitted)
+**Repository:** `develop`; current implementation session started at `61c7028` (security updates are uncommitted)
 **Status:** REVIEW IN PROGRESS — implementation controls and isolated tests reviewed; dependency advisory verification remains blocked.
 
 ## Scope and threat model
@@ -20,13 +20,13 @@ Before this review, neither the Nest API nor Next.js set baseline anti-sniffing,
 
 No cross-tenant or warehouse-grant bypass was reproduced. Tenant context is derived from the verified session's organization claim and rechecked against active membership. Role is loaded from the database, route capability metadata fails closed, and warehouse checks verify both organization ownership and user grants. Tenant-owned domain reads/writes and report SQL are scoped; raw SQL uses Prisma tagged parameters. Composite tenant constraints are present. Export processing rechecks the requester membership/role and saved warehouse scope; download also checks the downloader's current authorized scope. No `PLATFORM_ADMIN` membership role exists in the schema or assignable-role list.
 
-### MEDIUM — implicit client-IP trust configuration — PARTIALLY ADDRESSED (2026-11-28)
+### MEDIUM — implicit client-IP trust configuration — RESOLVED FOR DEFAULT AND LOCAL TRUSTED PROXY CASES (2026-11-28)
 
-Express now explicitly trusts no proxy by default. `API_TRUSTED_PROXIES` can list exact IPv4/IPv6 addresses and CIDRs; malformed entries fail startup. The setting is covered by a focused unit test. End-to-end proof that an untrusted `X-Forwarded-For` cannot bypass auth limits and that a configured proxy is honored remains pending because the current execution environment denied the API contract test's loopback listener (`listen EPERM`). This change does not solve the existing process-local limiter or make it safe for horizontally scaled production.
+Express explicitly trusts no proxy by default. `API_TRUSTED_PROXIES` can list exact IPv4/IPv6 addresses and CIDRs; malformed entries fail startup. The API contract suite proves an untrusted external `X-Forwarded-For` does not override the loopback peer. A two-instance HTTP test with the actual loopback peer allowlisted proves a multi-hop forwarded chain resolves to the same client identity across instances and that this identity is used by the shared Redis limiter. Non-local production proxy behavior remains deployment-specific and unverified.
 
-## Verification evidence
+## Initial review evidence (2026-11-23; historical)
 
-- This session: API and full production builds, typecheck, lint, formatting, and `npm test` passed (the default run skips opt-in PostgreSQL suites). Focused trusted-proxy config test passed. API contract suite passed 13/13 when rerun with loopback enabled. It includes a live test proving arbitrary external `X-Forwarded-For` does not replace the loopback peer. Configured non-local proxy behavior is not yet verified through HTTP. Both npm audit commands failed with `ENOTFOUND registry.npmjs.org`, leaving current advisories unknown.
+- Initial trusted-proxy implementation checkpoint (superseded by current evidence below): API build/checks passed and loopback permission was required for live contract tests.
 
 - `npm test`: 52 passed, 0 failed, 2 opt-in PostgreSQL suites skipped in the default run; web suite 2 passed, 0 failed. An initial sandbox run hit local `listen EPERM`; rerunning with loopback listener permission passed, including live API response header assertions.
 - `RUN_POSTGRES_INTEGRATION=1 node --test apps/api/test/postgres.integration.test.mjs`: 10 passed, 0 failed, 0 skipped. Covered refresh concurrency/reuse, logout/expiry, cross-organization selection and context denial, invitation email binding/one-time use/expiry, deactivated membership, warehouse grants, branch/warehouse tenant isolation and catalog hierarchy.
@@ -38,13 +38,21 @@ Express now explicitly trusts no proxy by default. `API_TRUSTED_PROXIES` can lis
 ## Remaining risks and decisions
 
 - Dependency advisory details and remediation are pending registry access; this prevents QUALITY-002 closure under its no-unresolved-high acceptance gate.
-- Rate limiting is in-process and not distributed across API replicas. Production deployment must provide shared rate limiting before exposing auth endpoints at scale.
+- Current rate-limiting implementation and limitations are recorded in the dated section below; it covers auth endpoints and has local cross-process evidence, but it is not a production deployment or capacity test.
 - CSP requires a nonce-compatible Next.js strategy and Swagger-specific verification. Current browser headers are defense-in-depth, not a complete CSP policy.
 - PostgreSQL RLS and privileged support access remain deferred decisions in `docs/progress/decisions.md`; do not add a bypass or assume a support role.
 - Production email, TLS/proxy configuration, secret management, object-store IAM, audit alerting, backup encryption/retention, MFA enforcement and Nigerian privacy/compliance review remain deployment/release work.
 - INV-010 still lacks real browser/component event acceptance. QUALITY-003 queue and object recovery drills now pass locally (see `docs/operations/backup-restore.md`), but production off-host replication and approved RPO/RTO/retention/residency/key policy remain unverified/open.
 
-## Next steps
+## Distributed authentication rate limiting update (2026-11-28)
+
+Implemented Redis atomic sorted-set sliding-window limits for all seven auth operations. Existing per-IP defaults are retained. Registration, login, resend-verification and password recovery add account dimensions whose normalized identifiers are HMAC’d with a configured secret. Keys are environment-namespaced and expire; a Lua script uses Redis server time and unique UUID members. Redis auth/TLS, timeout and retry options are configurable; Redis errors fail closed to HTTP 503, actual limits return 429 plus `Retry-After`. The Next auth request layer presents a retry delay. Structured logs contain policy/dimension or error class only, without key, IP, email or credentials.
+
+Evidence on a temporary nonpersistent local Redis: Redis/store integration and two-API HTTP integration passed **2/2**. Forty concurrent operations across two separate store connections allowed exactly seven; expiry restored allowance; connection failure was bounded. Two actual Nest API processes shared an IP limit; 10 sequential requests were allowed across them, then 30 concurrent requests split between them resulted in exactly 10 requests not rejected and 20 HTTP 429. A trusted loopback peer with a forwarded chain resolved to the same rightmost untrusted client across instances. The API authentication call subsequently reached a deliberately unreachable disposable test database; this test validates limiter behavior, not successful sign-in. Focused auth/rate tests passed 8/8; web retry-message tests 2/2; default app test 65 backend/shared pass, 5 opt-in suites skipped, web 6/6; full API contract 13/13; `npm run qa:test` 33/33; typecheck, lint, formatting and production build passed. Explicit PostgreSQL tests remain blocked (65 passed, 3 failed due connection refused 5433, 2 skipped); no DB writes occurred.
+
+Limits: reconnect-and-resume after Redis recovery is not yet covered. Rate-limit policies are not yet applied to invitations/imports/report-export creation. Per-key entry count and TTL are bounded, but total key cardinality is proportional to distinct active IP/account identifiers; production Redis max-memory/eviction and monitoring must be set with awareness that BullMQ also uses Redis. No production capacity claim. npm registry audits still fail `ENOTFOUND`; advisory risk is unknown. CSP and broader authorization/revocation matrix remain outstanding, so QUALITY-002 stays IN_PROGRESS.
+
+## Prior review follow-up (historical; see latest Redis section below)
 
 1. Re-run `npm audit --omit=dev --audit-level=high` once registry access is available; inspect advisory details and apply only compatible fixes with tests.
 2. Keep QUALITY-002 IN_PROGRESS until dependency risk is resolved or explicitly dispositioned and the no-critical/high pilot gate is evidenced.

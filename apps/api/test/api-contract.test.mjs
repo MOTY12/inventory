@@ -304,6 +304,7 @@ test("running API responds with request IDs and Swagger document", async () => {
     env: {
       ...process.env,
       NODE_ENV: "development",
+      API_TRUSTED_PROXIES: "",
       DATABASE_URL:
         process.env.DATABASE_URL ??
         "postgresql://inventory:local-dev-only-change-me@localhost:5432/inventory_dev?schema=public",

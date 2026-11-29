@@ -8,6 +8,7 @@ import {
   Logger,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { RateLimitExceededException } from "./rate-limiting/rate-limit.errors";
 
 type RequestWithId = Request & { requestId?: string };
 type FieldError = { field: string; messages: string[] };
@@ -104,6 +105,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
       exception instanceof HttpException
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
+    if (exception instanceof RateLimitExceededException) {
+      response.setHeader("Retry-After", exception.retryAfterSeconds);
+    }
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(
         JSON.stringify({

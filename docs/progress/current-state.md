@@ -2,7 +2,20 @@
 
 **Updated:** 2026-11-28 (Africa/Lagos)
 
-## Current checkpoint — QUALITY-002 trusted proxy hardening
+## Latest checkpoint — QUALITY-002 distributed auth rate limiting
+
+- Repository: `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, starting HEAD `61c7028`. Worktree was clean at entry; current source, tests and docs are uncommitted. No commit, push or deployment.
+- Implemented Redis-backed atomic sorted-set sliding-window limits for all seven existing auth operations. The Lua script uses Redis server time, unique UUID members, removes expired entries, enforces accepted-request allowances atomically and sets window TTL. Limits are shared by replicas. Configurable IP policies preserve old per-IP defaults; account dimensions with HMAC-SHA-256 keys supplement registration/login/resend/recovery. Redis failure returns a controlled 503 (not 429); real limit exhaustion returns the existing 429 envelope plus `Retry-After`. Frontend now displays that retry delay. Redis username/password/TLS, namespace and timeout settings are supported and validated.
+- Trusted proxy evidence: existing default-untrusted XFF HTTP contract passed; the two-instance HTTP test used an actual loopback socket peer explicitly allowlisted as a proxy and proved rightmost untrusted forwarded-hop selection is used in the shared limiter key.
+- Verification passed: Redis/local multi-instance integration **2/2** (atomic concurrency, two stores, expiry, bounded connection outage, two actual API processes; 30 concurrent HTTP requests split between them yielded exactly 10 non-429 and 20 429); API contract **13/13**; auth/rate-limit focused unit tests **8/8**; frontend retry-message tests **2/2**; `npm run qa:test` **33/33**; default `npm test` exited 0 (API/shared **65 passed**, **5 skipped**, web **6 passed**); typecheck, lint, formatting, full production build, env validation and `git diff --check` passed.
+- Explicit `RUN_POSTGRES_INTEGRATION=1 npm test` was attempted: **65 passed, 3 failed, 2 skipped**. Three PostgreSQL suites could not connect to configured `127.0.0.1:5433` (`ECONNREFUSED`). `pg_isready` at default `5432` also reported no response; Docker daemon is unavailable. These are not passing integration results. No database reset or data mutation occurred.
+- Both npm audit commands failed before receiving advisories (`ENOTFOUND registry.npmjs.org`); current advisory state is unknown. No audit remediation or package upgrades were done; `ioredis@5.10.1` was made an explicit API dependency because it is imported directly and was already installed through BullMQ.
+- Re-ran `npm run qa:preflight` after implementation: FAILED because local API/frontend fetches failed and sandboxed Redis/S3 connections returned `EPERM`; database identity, migrations, and OWNER authentication therefore could not be verified in this attempt. This is an environment reachability result, not evidence that credentials or the QA membership are invalid.
+- QUALITY-002 remains IN_PROGRESS; roadmap remains **30/47**. Remaining: recovery after an actual Redis outage, production Redis max-memory/eviction monitoring, expensive-endpoint policies (imports/invitations/exports), configured non-local proxy deployment verification, CSP/browser checks, full authorization matrix/revocation acceptance, and current dependency audit. No database migration, QA fixture, user credential, membership, or business data changed. Temporary Redis on port 16379 was nonpersistent and stopped after testing.
+
+Next: update/deploy operators' per-environment `RATE_LIMIT_NAMESPACE` and production `RATE_LIMIT_HASH_SECRET` plus Redis TLS/auth configuration; add reconnection recovery and expensive-endpoint policy coverage; then implement CSP using a verified Next/Swagger strategy. Retry dependency audit when registry DNS works. Preserve the QA-owner/browser and PostgreSQL environment blockers below.
+
+## Previous checkpoint — trusted proxy hardening (superseded by Redis rate-limit checkpoint above)
 
 - Repository: `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, starting HEAD `72db196`. Worktree was clean before this session's edits. Changes remain uncommitted; preserve them. No commit, push or deployment.
 - Added explicit Express trusted proxy configuration through `API_TRUSTED_PROXIES`. Default is `false` (ignore forwarding headers); configured comma-separated IP/CIDR values are validated and invalid values fail startup. `.env.example`, `docs/architecture/security-design.md`, and DEC-012 document the behavior.
@@ -10,7 +23,7 @@
 - QUALITY-002 stays IN_PROGRESS and the roadmap stays **30/47**. The untrusted forwarded-header case now has live HTTP evidence; trust of a configured non-local production proxy is config/unit-covered only. Distributed rate limiting, Redis failure policy, CSP, and current dependency advisories remain outstanding.
 - No database/migration, QA/browser workflow, user credential, account, membership, or business data changed.
 
-Next: run typecheck/lint/format and retry the API contract test in a context allowed to bind loopback. Then implement shared Redis-backed rate limiting with isolated Redis tests, and CSP only with a verified Next nonce/report-only strategy. Retry npm audit when registry DNS works. Preserve the QA owner blocker and other milestones below.
+Next: follow the exact sequence in `docs/progress/next-session.md` for Redis outage recovery, expensive endpoint policies, deployment configuration, CSP, current dependency audit, and authorization acceptance. Preserve the QA owner and PostgreSQL environment blockers below.
 
 ## Current checkpoint — operational browser acceptance implementation
 

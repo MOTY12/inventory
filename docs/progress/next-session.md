@@ -1,8 +1,30 @@
-# Next session — continue QUALITY-002 security hardening
+# Next session — finish QUALITY-002 security gates
 
 Updated: 2026-11-28 (Africa/Lagos)
 
-## Latest security checkpoint
+## Latest checkpoint — distributed rate limiting
+
+- Started from HEAD `61c7028` on `develop`; worktree was clean. Current modifications are uncommitted; preserve them. No commits, pushes, deployments, DB mutations, or QA fixture changes.
+- Replaced the process-local auth Map with a Nest-injected ioredis sorted-set sliding-window store. Seven auth policies preserve the previous per-IP defaults; registration, login, resend-verification and password recovery have additional HMAC’d account dimensions. Lua uses Redis server time and UUID members, enforces each dimension atomically, expires keys, and returns precise retry delay. Redis has a dedicated reusable connection with auth/TLS support, bounded command/connect timeout, limited command retries and capped reconnect backoff. Auth endpoints await enforcement. Redis failure fails closed with 503 `RATE_LIMIT_UNAVAILABLE`; exhaustion responds 429 with `Retry-After`. Frontend handles the delay. Config is validated and documented.
+- `ioredis@5.10.1` is explicitly declared in API package and package lock (already present via BullMQ). Trusted proxy remains explicit; live test proved untrusted XFF is ignored, and two-instance test verified a trusted loopback peer plus multiple forwarded hops resolve consistently.
+- Verification: Redis integration **2/2 passed** against a disposable nonpersistent local Redis on port 16379, including concurrent store atomicity/expiry/failure and actual two-API HTTP sharing. The HTTP test distributed 10 allowed then 30 concurrent requests across two processes; exactly 10 concurrent requests were not rate-limited and 20 were 429. The test-only DB address deliberately refuses connections so it proves limiter behavior before auth DB lookup, not successful login. API contract **13/13**, focused auth/rate-limit **8/8**, web retry **2/2**, `npm run qa:test` **33/33**. Default `npm test`: API/shared 65 passed, 5 opt-in suites skipped; web 6/6. Typecheck, lint, format, production build, env validation and diff check passed.
+- Final rerun after policy configuration reconciliation: API rebuild passed; focused auth/rate tests **8/8**; web retry tests **2/2**; `npm run validate:env`, full `npm test` (API/shared **65 pass, 5 skipped; web 6/6**), `npm run qa:test` (**33/33**), typecheck, lint, format check, and Next production build (**31 routes**) passed. The initial focused test used stale compiled API output; rebuilding `dist` fixed the mismatch before the passing focused and full-suite runs.
+- Final `npm run qa:preflight` failed because API/frontend fetches failed and sandboxed Redis/S3 sockets returned `EPERM`; database identity, migrations and OWNER authentication were consequently not verified in this attempt. This is not evidence of invalid credentials or a passing OWNER check.
+- Explicit `RUN_POSTGRES_INTEGRATION=1 npm test`: 65 pass, 3 fail, 2 skipped because DB at `127.0.0.1:5433` refused connections. `pg_isready` default 5432 no response and Docker daemon unavailable. Do not count these DB suites as passed. Both npm audits failed `ENOTFOUND registry.npmjs.org`; current advisories unknown.
+- Roadmap unchanged at **30/47**; QUALITY-002 remains IN_PROGRESS. Temporary Redis server was shut down. No production Redis capacity behavior is claimed.
+
+### Exact next steps
+
+1. In isolated integration coverage, start Redis after a simulated outage and verify the same client reconnects and enforces limits again; then rerun both Redis suites.
+2. Add justified configurable rate policies to expensive endpoints (invitations, imports, report export creation) using current user/org dimensions; do not invent restrictive traffic quotas.
+3. Confirm deployment-specific production Redis memory/eviction/alert policy; current application bounds per-key entries and TTL but does not cap server-wide distinct-key cardinality.
+4. Validate configured non-local trusted proxy HTTP behavior for the real deployment path; test currently uses explicitly allowlisted loopback proxy and multi-hop forwarding.
+5. Build/report-only CSP for Next dynamic pages and Swagger and browser-validate before enforcement.
+6. Retry both npm audit commands when registry DNS resolves; inspect exact advisory IDs/paths before compatible remediation.
+7. Continue SECURITY matrix and access-revocation acceptance using isolated PostgreSQL fixtures when PostgreSQL/Docker are available. Run `RUN_POSTGRES_INTEGRATION=1 npm test`; it currently fails on connection refused 127.0.0.1:5433.
+8. Re-run `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, `npm run qa:test`, Redis/Postgres opt-in suites and `git diff --check` after further edits. Keep QUALITY-002 IN_PROGRESS and count 30/47 until every gate has evidence.
+
+## Previous trusted-proxy checkpoint (superseded by distributed rate-limit checkpoint above)
 
 - Starting HEAD: `72db196` on `develop`, clean worktree at entry. Current source/docs edits are uncommitted; do not discard or commit them without request.
 - `apps/api/src/common/trusted-proxies.ts` adds explicit trusted proxy parsing/validation. `apps/api/src/main.ts` sets Express trust proxy to `false` by default and only trusts configured IP/CIDRs via `API_TRUSTED_PROXIES`. `.env.example`, security architecture docs and DEC-012 were updated.
@@ -10,7 +32,9 @@ Updated: 2026-11-28 (Africa/Lagos)
 - No DB, migration, credential, membership, QA fixture, browser workflow or business data changes. No task newly completed; 30/47.
 - Still outstanding for QUALITY-002: test trusted configured production proxy behavior through HTTP; Redis-shared atomic limits/policies and outage behavior; CSP compatible with Next/Swagger; broad authorization/resource matrix and immediate revocation evidence; current npm audit/advisory disposition. Current audit attempts failed with `ENOTFOUND`.
 
-### Exact next steps for the security phase
+### Superseded trusted-proxy checkpoint steps
+
+The following instructions were written before distributed Redis limiting was implemented. Use the latest checkpoint above for current work; retain these only as historical context.
 
 1. The quality checks and untrusted-forwarded-header test are now complete for the proxy change. Add a live HTTP test for a configured trusted proxy and verify only an actual allowlisted peer can influence `request.ip`.
 2. Inspect installed Redis/client dependencies and implement one Redis-backed atomic limiter integrated with existing auth controls. Keep policies configurable, bound connection/command timeouts, add isolated Redis tests for atomicity, expiration, shared instances and explicit outage behavior; do not flush shared Redis.

@@ -5,7 +5,6 @@ import { JwtService } from "@nestjs/jwt";
 import { AccessTokenService } from "../dist/identity/access-token.service.js";
 import { AccessTokenGuard } from "../dist/identity/access-token.guard.js";
 import { AuthService } from "../dist/identity/auth.service.js";
-import { AuthRateLimiter } from "../dist/identity/auth-rate-limiter.js";
 import { DevelopmentEmailDelivery } from "../dist/identity/email-delivery.js";
 import { PasswordHasher } from "../dist/identity/password-hasher.js";
 
@@ -284,14 +283,4 @@ test("password recovery uses a one-time token and revokes active sessions", asyn
   await assert.doesNotReject(
     auth.login("person@example.com", "a replacement password with 123"),
   );
-});
-
-test("auth rate limiter rejects excess attempts within a rolling minute", () => {
-  const limiter = new AuthRateLimiter();
-  for (let index = 0; index < 3; index += 1) limiter.consume("ip", 1000, 3);
-  assert.throws(
-    () => limiter.consume("ip", 1001, 3),
-    (error) => error.getStatus() === 429,
-  );
-  assert.doesNotThrow(() => limiter.consume("ip", 62_000, 3));
 });

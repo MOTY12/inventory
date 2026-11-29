@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import { apiRequestErrorMessage } from "./http-error";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 let sessionRestore: Promise<void> | null = null;
@@ -85,7 +86,11 @@ async function request<T>(
   } & T;
   if (!response.ok) {
     throw new Error(
-      result.error?.message ?? "The request could not be completed.",
+      apiRequestErrorMessage(
+        response.status,
+        response.headers.get("Retry-After"),
+        result.error?.message,
+      ),
     );
   }
   return result;

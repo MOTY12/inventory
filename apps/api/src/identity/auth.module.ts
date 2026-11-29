@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { JwtModule, JwtService } from "@nestjs/jwt";
 import { PrismaModule } from "../database/prisma.module";
+import { RateLimitModule } from "../common/rate-limiting/rate-limit.module";
 import { AccessTokenService } from "./access-token.service";
 import { AccessTokenGuard } from "./access-token.guard";
 import { AuthController } from "./auth.controller";
@@ -10,7 +11,7 @@ import { DevelopmentEmailDelivery, EMAIL_DELIVERY } from "./email-delivery";
 import { PasswordHasher } from "./password-hasher";
 
 @Module({
-  imports: [PrismaModule, JwtModule.register({})],
+  imports: [PrismaModule, JwtModule.register({}), RateLimitModule],
   controllers: [AuthController],
   providers: [
     PasswordHasher,

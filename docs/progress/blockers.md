@@ -5,7 +5,8 @@
 ## Security hardening checkpoint (2026-11-28)
 
 - API trusted-proxy handling now defaults to no trusted forwarding headers. Explicit `API_TRUSTED_PROXIES` IP/CIDR configuration is validated and documented. Focused test and live untrusted-forwarded-header HTTP test passed (13/13 API contract tests under loopback-enabled execution). Live trust behavior for configured production proxy ranges remains unverified.
-- Redis-backed distributed rate limiting and Redis outage behavior are not implemented; CSP is not configured. These remain QUALITY-002 implementation tasks. No production-safe status is claimed.
+- Distributed Redis-backed auth limits are implemented and locally tested across API processes. Remaining QUALITY-002 blockers: Redis restore/reconnection after an outage is unverified; invitations/imports/export endpoints do not yet have configured policies; aggregate keyspace needs deployment Redis max-memory/eviction policy; CSP is absent; full authorization/revocation matrix and current npm advisories remain unverified. No production-safe status is claimed.
+- PostgreSQL is unavailable in this execution context: explicit integration tests refused `127.0.0.1:5433`; Docker daemon unavailable. The requested PostgreSQL suite is not a pass (65 pass, 3 fail, 2 skip).
 - Re-run of npm audit has not yet occurred in this session; previous registry `ENOTFOUND` remains historical, current advisory status unknown.
 
 ## Current QA environment and identity blocker (2026-11-28)
@@ -25,7 +26,7 @@
 
 ## Active verification gaps
 
-- **QUALITY-002 dependency audit:** `npm audit --omit=dev --audit-level=high` failed because `registry.npmjs.org` resolved as `ENOTFOUND`. Earlier installation output recorded seven lockfile advisories including three high, without details. QUALITY-002 remains IN_PROGRESS until current advisory state is known and dispositioned. Evidence is in `docs/security/tenant-isolation-review.md`.
+- **QUALITY-002 dependency audit:** Both current-session `npm audit --json` and production-only audit failed because `registry.npmjs.org` resolved as `ENOTFOUND`. No current advisory IDs or paths are known. Retry when DNS returns; do not infer current status from historical install counts. QUALITY-002 remains IN_PROGRESS. See `docs/security/dependency-audit.md`.
 - **Prisma migration status:** Resolved. Read-only `npx prisma migrate status --config prisma.config.ts` reports 22 migrations and schema up to date in local `inventory_dev`. No reset or deletion occurred.
 
 - **QUALITY-001 authenticated workflow UAT:** The new PO/transfer/sales fulfillment browser test is implemented and discoverable but unexecuted. Current preflight membership failure gates fixture creation. Existing isolated PostgreSQL workflows passed; this does not establish browser acceptance. Test recovery after partial browser mutation fails closed for manual inspection, and same-run finance/report reconciliation, authorization/revocation and full report checks remain open. INV-010's documented acceptance is complete.
@@ -56,7 +57,7 @@
 
 ## Production hardening and policy gates
 
-- Production email and distributed rate limiting remain open.
+- Production email remains open. Distributed authentication rate limiting has a tested implementation; broader expensive-operation policies and deployment Redis capacity/recovery verification remain open.
 - CSP is not configured; add only with a nonce-compatible Next.js plan and verified Swagger behavior. Baseline browser response headers are now configured for the API and web app.
 - Open material decisions are in `docs/progress/decisions.md`: target segment/brand, tax/invoice requirements, pricing/limits, production residency/hosting commitments, MFA enforcement, RLS and privileged support access. Keep dependent work gated.
 - RPO/RTO targets for QUALITY-003 are not approved. Measure local backup/restore behavior but do not invent customer-facing service objectives.

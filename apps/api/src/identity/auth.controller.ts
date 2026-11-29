@@ -76,8 +76,12 @@ export class AuthController {
   @Post("register")
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: "Register an account and send email verification" })
-  register(@Body() input: RegisterDto, @Req() request: Request) {
-    this.limiter.consume(`register:${request.ip}`);
+  async register(@Body() input: RegisterDto, @Req() request: Request) {
+    await this.limiter.consume({
+      policy: "registration",
+      ip: request.ip ?? request.socket.remoteAddress ?? "unknown",
+      account: input.email,
+    });
     return this.auth.register(input.email, input.password);
   }
 
@@ -89,7 +93,11 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    this.limiter.consume(`login:${request.ip}`);
+    await this.limiter.consume({
+      policy: "login",
+      ip: request.ip ?? request.socket.remoteAddress ?? "unknown",
+      account: input.email,
+    });
     const session = await this.auth.login(input.email, input.password);
     this.setSessionCookies(response, session.refreshToken, session.csrfToken);
     return {
@@ -106,7 +114,10 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    this.limiter.consume(`refresh:${request.ip}`);
+    await this.limiter.consume({
+      policy: "refresh",
+      ip: request.ip ?? request.socket.remoteAddress ?? "unknown",
+    });
     const refreshToken = readCookie(request, this.refreshCookieName());
     this.assertCsrf(request, refreshToken);
     const session = await this.auth.rotateRefreshToken(refreshToken!);
@@ -141,29 +152,46 @@ export class AuthController {
 
   @Post("verify-email")
   @HttpCode(HttpStatus.OK)
-  verifyEmail(@Body() input: TokenDto, @Req() request: Request) {
-    this.limiter.consume(`verify:${request.ip}`, Date.now(), 5);
+  async verifyEmail(@Body() input: TokenDto, @Req() request: Request) {
+    await this.limiter.consume({
+      policy: "emailVerification",
+      ip: request.ip ?? request.socket.remoteAddress ?? "unknown",
+    });
     return this.auth.verifyEmail(input.token);
   }
 
   @Post("resend-verification")
   @HttpCode(HttpStatus.ACCEPTED)
-  resendVerification(@Body() input: EmailDto, @Req() request: Request) {
-    this.limiter.consume(`resend:${request.ip}`);
+  async resendVerification(@Body() input: EmailDto, @Req() request: Request) {
+    await this.limiter.consume({
+      policy: "resendVerification",
+      ip: request.ip ?? request.socket.remoteAddress ?? "unknown",
+      account: input.email,
+    });
     return this.auth.resendVerification(input.email);
   }
 
   @Post("forgot-password")
   @HttpCode(HttpStatus.ACCEPTED)
-  forgotPassword(@Body() input: EmailDto, @Req() request: Request) {
-    this.limiter.consume(`recovery:${request.ip}`, Date.now(), 5);
+  async forgotPassword(@Body() input: EmailDto, @Req() request: Request) {
+    await this.limiter.consume({
+      policy: "passwordRecovery",
+      ip: request.ip ?? request.socket.remoteAddress ?? "unknown",
+      account: input.email,
+    });
     return this.auth.requestPasswordReset(input.email);
   }
 
   @Post("reset-password")
   @HttpCode(HttpStatus.OK)
-  resetPassword(@Body() input: ResetPasswordDto, @Req() request: Request) {
-    this.limiter.consume(`reset:${request.ip}`, Date.now(), 5);
+  async resetPassword(
+    @Body() input: ResetPasswordDto,
+    @Req() request: Request,
+  ) {
+    await this.limiter.consume({
+      policy: "passwordReset",
+      ip: request.ip ?? request.socket.remoteAddress ?? "unknown",
+    });
     return this.auth.resetPassword(input.token, input.password);
   }
 
