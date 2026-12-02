@@ -10,6 +10,10 @@
     "apps/*",
     "packages/*"
   ],
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1078.0",
+    "pg": "8.16.3"
+  },
   "scripts": {
     "dev:web": "npm run dev --workspace=@inventory/web",
     "dev:api": "npm run start:dev --workspace=@inventory/api",
@@ -28,6 +32,13 @@
     "qa:e2e:operations": "node --env-file-if-exists=.env node_modules/@playwright/test/cli.js test tests/e2e/operations",
     "qa:e2e:csp": "node --env-file-if-exists=.env node_modules/@playwright/test/cli.js test tests/e2e/security",
     "qa:test": "node --test scripts/qa/*.test.mjs tests/e2e/support/*.test.mjs",
+    "backup:create": "node --env-file-if-exists=.env scripts/backup/create-backup.mjs",
+    "backup:verify": "node --env-file-if-exists=.env scripts/backup/verify-backup.mjs",
+    "backup:restore": "node --env-file-if-exists=.env scripts/backup/restore-backup.mjs",
+    "backup:recover": "node --env-file-if-exists=.env scripts/backup/recover-backup.mjs",
+    "backup:status": "node --env-file-if-exists=.env scripts/backup/status.mjs",
+    "backup:retention:dry-run": "node --env-file-if-exists=.env scripts/backup/retention-dry-run.mjs",
+    "backup:test": "node --test scripts/backup/*.test.mjs",
     "test": "npm run build --workspace=@inventory/shared && npm run build --workspace=@inventory/api && node --test packages/shared/test/*.test.mjs apps/api/test/*.test.mjs && node --experimental-strip-types --test apps/web/test/*.test.mjs",
     "typecheck": "npm run build --workspace=@inventory/shared && npm run typecheck --workspaces --if-present"
   },

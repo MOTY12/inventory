@@ -22,12 +22,22 @@ umask 077
 if [[ -n "${PG_CLIENT_COMPOSE_SERVICE:-}" ]]; then
   : "${PG_CLIENT_DATABASE_URL:?Set PG_CLIENT_DATABASE_URL to a connection URL reachable from the Compose service}"
   compose_database_url="$(PG_CLIENT_DATABASE_URL="$PG_CLIENT_DATABASE_URL" node --input-type=module -e 'const url = new URL(process.env.PG_CLIENT_DATABASE_URL); url.searchParams.delete("schema"); process.stdout.write(url.toString())')"
+  snapshot_args=()
+  if [[ -n "${PG_DUMP_SNAPSHOT:-}" ]]; then
+    [[ "$PG_DUMP_SNAPSHOT" =~ ^[0-9A-Fa-f-]+$ ]] || { echo "Invalid exported backup snapshot" >&2; exit 1; }
+    snapshot_args=("--snapshot=$PG_DUMP_SNAPSHOT")
+  fi
   docker compose exec -T "$PG_CLIENT_COMPOSE_SERVICE" pg_dump \
-    --format=custom --no-owner --no-acl "$compose_database_url" >"$archive"
+    --format=custom --no-owner --no-acl "${snapshot_args[@]}" "$compose_database_url" >"$archive"
   docker compose exec -T "$PG_CLIENT_COMPOSE_SERVICE" pg_restore --list \
     <"$archive" >/dev/null
 else
-  pg_dump --format=custom --no-owner --no-acl --file="$archive" "$pg_database_url"
+  snapshot_args=()
+  if [[ -n "${PG_DUMP_SNAPSHOT:-}" ]]; then
+    [[ "$PG_DUMP_SNAPSHOT" =~ ^[0-9A-Fa-f-]+$ ]] || { echo "Invalid exported backup snapshot" >&2; exit 1; }
+    snapshot_args=("--snapshot=$PG_DUMP_SNAPSHOT")
+  fi
+  pg_dump --format=custom --no-owner --no-acl "${snapshot_args[@]}" --file="$archive" "$pg_database_url"
   pg_restore --list "$archive" >/dev/null
 fi
 if command -v shasum >/dev/null 2>&1; then

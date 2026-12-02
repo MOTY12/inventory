@@ -1,6 +1,17 @@
 # Current state
 
-**Updated:** 2026-11-29 (Africa/Lagos)
+**Updated:** 2026-11-30 (Africa/Lagos)
+
+## Latest checkpoint — QUALITY-003 encrypted backup implementation
+
+- Started on `develop` at HEAD `34b56e3`; worktree was clean at entry. QUALITY-003 source, lockfile, and documentation changes in this checkpoint are uncommitted. No commit, push, deployment, database reset, migration, credential change, QA seed, or business-data mutation.
+- Implemented manual encrypted backup orchestration: PostgreSQL advisory locking and exported snapshot; custom archive validation; per-backup AES-256-GCM envelope encryption with local development key or AWS KMS key wrapping; authenticated versioned manifest; local/S3 storage adapter; read-back checksum verification; recoverable manifest-persistence interruption; verify, restore, migration/reconciliation, status and retention dry-run commands. Production is gated on S3/KMS and explicit owner-approved settings. No scheduler is activated.
+- Added operational architecture/configuration/DR/recovery evidence docs and updated the runbook. Local status is not centralized monitoring; no RPO/RTO, retention, region, independent account or schedule was selected. Point-in-time recovery/WAL archiving is not implemented. Historical local PostgreSQL/Redis/S3Mock recovery drills remain historical and predate the new encrypted orchestration path.
+- Environment check: `/Applications/Docker.app` exists but its executable cannot be opened (`kLSNoExecutableErr`); Docker daemon unavailable. Installed PostgreSQL 16 service is stopped while project config expects PostgreSQL 18 on port 5433. No response on ports 5432/5433; local API, frontend, Redis and S3Mock were not reachable (some loopback requests returned sandbox `EPERM`). No migration status, encrypted backup, S3/KMS verification or restore was possible. QA preflight failed before identity/data mutation.
+- Verification: `npm run backup:test` 8/8; `npm run qa:test` 33/33; default `npm test`: API/shared 70 passed, 0 failed, 7 skipped; web 8/8. Explicit `RUN_POSTGRES_INTEGRATION=1 npm test`: API/shared 70 passed, 3 failed before assertions due unavailable database, 4 skipped; web portion did not execute. `npm run typecheck`, lint, format, build, `npm run validate:env`, Prisma validation and shell syntax passed. npm audits failed `ENOTFOUND registry.npmjs.org`; advisory status is unknown.
+- Roadmap remains **30/47**; SALES-004, REPORT-002, QUALITY-001, QUALITY-002 and QUALITY-003 remain IN_PROGRESS. QUALITY-003 implementation advanced, but no new task is complete because new encrypted backup/restore acceptance was not run and approved recovery targets remain unresolved.
+
+Next: restore Docker/PostgreSQL 18 at the configured service port plus Redis/S3Mock, then run `npm run qa:preflight` and explicit PostgreSQL integrations. Configure only an approved QA OWNER credential in ignored `.env`; do not change membership or password. Run backup unit tests, real local encrypted create/verify/restore/reconcile against a disposable empty target, S3Mock adapter and recovery tests, then production-like KMS/S3 validation only in an approved environment. Decide RPO/RTO/frequency/retention/region/recovery account before enabling schedule. Continue the finance browser acceptance only when QA preflight is READY. Exact commands are in `docs/progress/next-session.md`.
 
 ## Latest checkpoint — QUALITY-002 business throttles, CSP, and Redis recovery
 

@@ -2,6 +2,32 @@
 
 **Status:** Initial local operational runbook for QUALITY-003. RPO/RTO targets are not approved; do not treat local measurements as customer commitments.
 
+## Automated encrypted backup orchestration
+
+The repository now provides a dedicated manual runner around the existing `backup-postgres.sh` and `restore-postgres.sh` safeguards. The runner holds a PostgreSQL advisory lock, exports one repeatable-read snapshot for both the dump and reconciliation summary, validates the custom archive, hashes it, encrypts it using a unique AES-256-GCM data key, uploads the encrypted artifact, downloads it to verify bytes, then writes and authenticates a version 1 manifest. A backup is reported `VERIFIED` only after the artifact and manifest checks succeed. Runtime status is written under the configured private work directory.
+
+For local use, configure `BACKUP_ENVIRONMENT_ID`, `BACKUP_WORK_DIR`, `BACKUP_STORAGE_PROVIDER=local`, `BACKUP_LOCAL_DIR`, `BACKUP_ENCRYPTION_PROVIDER=local-key`, and a 32-byte `BACKUP_ENCRYPTION_KEY_BASE64` in ignored `.env`. Generate a development key with `openssl rand -base64 32` and keep it only in the approved local secret store. The sample key field is intentionally blank. Do not use local-key encryption for production.
+
+Manual commands:
+
+```sh
+npm run backup:create
+npm run backup:status
+npm run backup:verify -- <backup-id>
+npm run backup:recover -- <backup-id>
+npm run backup:restore -- <backup-id>
+npm run backup:retention:dry-run
+npm run backup:test
+```
+
+Production execution is rejected unless S3 storage, AWS KMS, explicit AWS region and expected bucket owner, all-public-access-block settings, bucket versioning, bucket-owner-enforced object ownership, and owner-approved retention/RPO/RTO values are configured. AWS credentials come from the AWS SDK/CLI credential chain; do not put them in backup manifests or command arguments. The production KMS adapter uses `aws kms generate-data-key` and `aws kms decrypt`; the CLI and IAM policy need deployment validation. No production destination or schedule is configured here.
+
+Each operation gets a UUID and a database advisory lock, which serializes backups of the same database across processes and releases automatically when its connection ends. A signed local recovery candidate is written before upload. If artifact upload succeeds but remote manifest persistence is interrupted, use `backup:recover -- <backup-id>`; it verifies the existing object and either publishes the matching signed manifest or fails closed. It never overwrites an existing object or creates a new backup ID for that recovery. Multipart retries are bounded and failed uploads attempt an abort; configure a reviewed S3 lifecycle rule to expire incomplete multipart uploads.
+
+Retention is inspection only. `backup:retention:dry-run` authenticates manifests, protects incomplete/invalid and listed legal-hold IDs, and reports candidates without deleting any artifact. No retention interval, legal-hold process, RPO, RTO, hosting region, independent recovery account or schedule has been approved. Deletion is not implemented.
+
+The snapshot reconciliation includes table counts and exact decimal inventory balance/value aggregates, movement quantity summaries, invoice totals grouped by currency/status, and recorded/effective payment totals grouped by currency. It contains no customer records or business names. This is a recovery checksum of selected aggregate invariants, not a substitute for a full row-by-row ledger audit or controlled business-workflow reconciliation.
+
 ## Backup
 
 Use a private directory with sufficient capacity. The script creates a PostgreSQL custom-format archive, validates that `pg_restore` can read it, writes a SHA-256 manifest, uses restrictive permissions, and refuses to overwrite an existing timestamped artifact.
@@ -12,7 +38,7 @@ chmod 700 "$HOME/inventory-backups"
 DATABASE_URL="$DATABASE_URL" ./scripts/backup-postgres.sh "$HOME/inventory-backups"
 ```
 
-Supply `DATABASE_URL` through the operator's approved secret environment; do not place credentials in shell history, logs, source control or the backup directory. Copy verified archives and manifests to an approved encrypted off-host destination. These scripts do not encrypt archives themselves.
+Supply `DATABASE_URL` through the operator's approved secret environment; do not place credentials in shell history, logs, source control or the backup directory. The lower-level shell script creates a plaintext custom-format archive and checksum; only the orchestration command encrypts the archive before remote upload. Treat direct shell-script output as plaintext and store it only in a restricted temporary location.
 
 The database CLI must match the server major version. The configured local server is PostgreSQL 18; the host client here is version 16. For this Compose setup use the PostgreSQL container client and pass a service-reachable URL:
 
@@ -35,7 +61,7 @@ PG_CLIENT_RESTORE_URL="$PG_CONTAINER_FRESH_TARGET_URL" \
 ./scripts/restore-postgres.sh "$HOME/inventory-backups/inventory-<timestamp>.dump"
 ```
 
-After restoration, verify migration state, run application-level tenant and ledger reconciliation checks, and confirm API readiness before considering traffic cutover. Any cutover/rollback is a separate operator action. Never restore into production without the approved change process.
+The encrypted restore command verifies manifest authentication, encrypted checksum, AES-GCM authentication, plaintext archive checksum and `pg_restore --list`, then calls the existing separate-empty-target restore script. It checks the restored Prisma migration state and compares the restored aggregate snapshot with the signed backup snapshot. The command records elapsed time. Application-level tenant authorization, ledger drill, service readiness and any cutover/rollback remain separate operator actions. Never restore into production without the approved change process. A failed post-restore check leaves the isolated target intact for investigation; do not delete it automatically.
 
 ## Redis/BullMQ recovery
 

@@ -1,6 +1,10 @@
 # Pending work
 
-**Updated:** 2026-11-29 (Africa/Lagos). Current environment evidence is in `docs/progress/current-state.md` and `docs/progress/next-session.md`; older snapshots below are historical.
+**Updated:** 2026-11-30 (Africa/Lagos). Current environment evidence is in `docs/progress/current-state.md` and `docs/progress/next-session.md`; older snapshots below are historical.
+
+## Latest checkpoint — QUALITY-003
+
+- **QUALITY-003 — IN_PROGRESS:** Added manual encrypted backup orchestration, authenticated manifests, local/S3 storage, interrupted-manifest recovery, verification, isolated restore/reconciliation, status and retention dry-run. `npm run backup:test` passes 8/8. This new path was not exercised against PostgreSQL/S3/KMS. Docker executable/daemon is unavailable; PostgreSQL 18 at 5433, API/web, Redis and S3Mock could not be reached. No task count change (**30/47**). Approval still required for RPO/RTO, frequency, retention, region/residency, independent recovery account and schedule. Exact next verification is at the top of `next-session.md`.
 
 This summary is subordinate to the task ledger in `docs/implementation/task-breakdown.md`.
 

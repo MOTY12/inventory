@@ -1,6 +1,32 @@
-# Next session — finish QUALITY-002 security gates
+# Next session — QUALITY-003 encrypted backup verification and QA recovery
 
-Updated: 2026-11-29 (Africa/Lagos)
+Updated: 2026-11-30 (Africa/Lagos)
+
+## Latest checkpoint — QUALITY-003 implementation
+
+- Repository `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, starting HEAD `34b56e3`, clean at entry. New backup scripts/config/docs are uncommitted. Preserve them and unrelated changes; no commit, push, deployment, database mutation or credentials touched.
+- Implemented manual encrypted backup tooling (`npm run backup:create|verify|recover|restore|status|retention:dry-run|test`), local and S3 providers, AES-256-GCM per-backup envelope encryption, local-key dev and AWS KMS provider, versioned HMAC-authenticated manifests, database advisory lock/repeatable-read snapshot, uploaded object read-back verification, interrupted manifest recovery, isolated restore/migration/aggregate reconciliation, status and dry-run retention. Production execution requires S3/KMS, public-access and ownership controls, explicit region/bucket owner and approved target values. No schedule, deletion, PITR/WAL, central alerting, off-host account or cloud resource is configured.
+- Task status QUALITY-003 remains **IN_PROGRESS**; no count change (**30/47**). Actual new backup/restore path was not exercised. Existing local recovery-drill measurements in prior docs predate this implementation and are not evidence for its crypto/storage/restore path.
+- Docker app directory exists but executable failed (`kLSNoExecutableErr`); daemon unavailable. PostgreSQL 16 is installed/stopped, but configured service expects PostgreSQL 18 at port 5433; 5432/5433 refused/no response. API/web unavailable; Redis/S3Mock loopback connections were blocked/unavailable. `qa:preflight` failed on unavailable services; no QA seed, migration, or data change.
+- Checks: `backup:test` 8/8; `qa:test` 33/33; default `npm test` API/shared 70 passed, 0 failed, 7 skipped and web 8/8. Explicit PostgreSQL mode API/shared 70 passed, 3 failed before DB assertions, 4 skipped; web stage did not run. Typecheck, lint, formatting, production build, env validation, Prisma validation, and shell syntax passed. npm audits could not reach `registry.npmjs.org` (`ENOTFOUND`); current advisory status unknown.
+
+## Exact next steps
+
+1. Repair/install Docker Desktop so its executable and daemon are usable, then run `docker info` and `docker compose ps`. Alternatively provide the project's PostgreSQL 18 service on configured port 5433 plus Redis and S3Mock. Do not start PostgreSQL 16 as a substitute or reset/delete Docker volumes.
+2. Once services respond, run read-only migration status and `npm run qa:preflight`. If owner identity fails, configure the already approved active QA OWNER credentials in ignored `.env`; do not reset passwords, change membership, or seed until preflight is READY.
+3. Run `RUN_POSTGRES_INTEGRATION=1 npm test` and `npm run backup:test`. Keep skipped and connection-failed suites distinct; no result from this checkpoint counts the database suites as passing.
+4. Configure only local development backup settings and a protected generated local test key. Use a non-production fixture database and a unique fresh empty restore target. Run `npm run backup:create`, capture its non-sensitive backup ID, `npm run backup:verify -- <backup-id>`, then `npm run backup:restore -- <backup-id>` with source and target URLs configured for Compose. Verify migration state, exact reconciliation and cleanup; never restore over source data. Then exercise S3Mock upload/readback and interrupted-manifest recovery with isolated test prefixes.
+5. Before production use, obtain explicit recovery policy approval (frequency, RPO/RTO, retention, region/residency, recovery account and schedule). Validate KMS permissions, private/versioned bucket controls, independent-account restore, monitoring/alerts and WAL/PITR if required. Do not activate scheduler or deletion policy before approval.
+6. Once QA preflight is READY, resume SALES-004 finance browser acceptance (invoice/PDF, partial/full payment, reversal/replacement, customer reconciliation, inventory non-mutation). Do not mark SALES-004 complete without evidence. QUALITY-003 stays IN_PROGRESS until new encrypted recovery path and approved targets are demonstrated.
+7. Retry registry-backed npm audits once DNS is available. Keep roadmap count at **30/47** until ledger entries meet criteria.
+
+## Blockers and outstanding decisions
+
+- Docker executable/daemon unavailable; PostgreSQL 18 at 5433, API, frontend, Redis and S3Mock inaccessible in this run.
+- No live verification of new encrypted archive, KMS, remote storage, manifest recovery, encrypted restore, migration/reconciliation, scheduler, status monitoring or recovery duration.
+- No approved RPO, RTO, backup frequency, retention, hosting/data-residency, recovery account or production schedule.
+- QA preflight cannot validate existing QA OWNER without local services. Do not alter credentials/membership or create seed data.
+- npm registry DNS failure leaves dependency advisory state unknown.
 
 ## Latest checkpoint — business limits, CSP, Redis recovery
 

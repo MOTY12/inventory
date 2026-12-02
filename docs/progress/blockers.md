@@ -1,6 +1,13 @@
 # Blockers and constraints
 
-**Updated 2026-11-29 (Africa/Lagos).** The latest inspection found Docker unavailable and PostgreSQL on port 5433 not responding; authenticated API/browser acceptance is therefore blocked in this execution. Older environment observations below are historical.
+**Updated 2026-11-30 (Africa/Lagos).** Docker app directory exists but executable cannot be opened (`kLSNoExecutableErr`) and daemon is unavailable. PostgreSQL 16 is installed/stopped; the project config targets PostgreSQL 18 at 5433. Ports 5432/5433 and local API/web did not respond; Redis/S3Mock connection checks were blocked/unavailable. New QUALITY-003 encrypted backup/restore is unverified against live services. Older environment observations below are historical.
+
+## QUALITY-003 encrypted recovery blockers (2026-11-30)
+
+- New backup unit tests passed, but no real PostgreSQL backup, S3/S3Mock upload/readback, KMS encryption/decryption, interrupted-manifest recovery, or restore/reconciliation ran. The explicit DB suite failed before assertions because PostgreSQL was unavailable; do not treat it as passing.
+- No production schedule, independent recovery account, monitoring/alerts or deletion policy is configured. Point-in-time recovery/WAL archiving is not implemented.
+- Owner decisions are still needed for frequency, RPO, RTO, retention, hosting/data residency, recovery account/region, encryption-key administration and scheduler/budget. Do not activate scheduling or cleanup before approval.
+- Historical local restore/queue/object drill evidence predates the new encrypted orchestration and does not validate it.
 
 ## Latest security and environment checkpoint (2026-11-29)
 
