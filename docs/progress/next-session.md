@@ -1,8 +1,25 @@
-# Next session — Project Dawn export startup fix and benchmark preparation
+# Next session — Project Dawn synthetic export execution
 
 Updated: 2026-12-06 (Africa/Lagos)
 
-## Latest checkpoint — Project Dawn API startup crash fix
+## Latest checkpoint — Project Dawn preparation hardening (2026-12-06)
+
+- Current branch `develop` is at `8104240` (`origin/develop`). Source and test changes for this checkpoint are uncommitted; no commit, push, migration, seed, reset, or database data mutation occurred. Preserve unrelated changes. The worktree was clean before this review; generated `apps/web/tsconfig.tsbuildinfo` was restored to HEAD after typecheck.
+- Seed and reset are resumable and safely reusable after reset. Master records are reused and validated; deterministic order/line rows use duplicate-safe transactional batches; cancellation handles already completed rows. Reset takes the seed/reset advisory lock and runs its identity check, row lock, safety checks, and scoped deletes atomically in a SERIALIZABLE transaction. No confirmation-bearing seed/reset was run.
+- Queue isolation uses `PROJECT_DAWN_QUEUE_NAMESPACE`; authorization filtering now precedes list pagination and totals; batch timing is explicitly database retrieval only (CSV serialization and object storage excluded). Setup guide now documents actual membership behavior and exact isolation/migration/seed/reset commands.
+- The Prisma-configured migration with `CREATE INDEX CONCURRENTLY` is already applied. Read-only `migrate status` on isolated `inventory_project_dawn` reported 23 migrations up to date; catalog evidence from the previous approved migration run confirms the ordering index. No DDL was run in this checkpoint.
+- Checks: `node --test apps/api/test/sales-order-export.test.mjs` **10/10**; `npm run project-dawn:test` **6/6**; `npm run typecheck`, `npm run lint -- --no-cache`, `npm run format:check`, and API build passed. The unconfirmed seed command exited safely before DB access. No actual seed/reset/export/benchmark was run. Rerun `git diff --check` after progress doc edits.
+- Roadmap remains **30/47**. No task status/count change. Keyset pagination, export-wide snapshot consistency, automated duplicate detection and final p95 benchmark remain reserved for the investigation.
+
+### Exact next actions
+
+1. Rerun `git diff --check`; inspect `git status --short` and final diff.
+2. Follow `docs/operations/sales-order-export-investigation-setup.md`. Start local dependencies, derive target URLs from `.env`, verify database identity, and run read-only migration status. Never reset/create over an existing database.
+3. After explicit approval to write the synthetic dataset, run the documented seed command with `PROJECT_DAWN_OWNER_EMAIL` and its required confirmation. Run `npm run project-dawn:verify`. If resuming, rerun seed; use reset only with its separate explicit confirmation and only after rechecking isolation.
+4. Start API and web against `inventory_project_dawn`; set `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true`, a unique `PROJECT_DAWN_QUEUE_NAMESPACE`, and worker settings. Verify authenticated export and downloaded CSV using only synthetic tenant data. Record DB page-retrieval duration separately; do not treat it as full batch time.
+5. Continue the recorded engineering investigation for completeness, duplicates, snapshot semantics and p95. These are not implemented or verified in this preparation checkpoint.
+
+## Prior checkpoint — Project Dawn API startup crash fix
 
 - Current branch `develop` is at `e393e17` (`origin/develop` resolves to the same commit), containing the Project Dawn implementation. Only progress documentation from this crash-fix session is uncommitted; no commit was created here.
 - Root cause: local `.env` used `localhost:5433/inventory_dev` in development with the feature flag unset; the export feature defaulted on in non-production and queried a missing investigation table.

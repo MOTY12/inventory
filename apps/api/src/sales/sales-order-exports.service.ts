@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import { Queue, Worker } from "bullmq";
 import { ReportExportStatus } from "../generated/prisma/enums";
 import { PrismaService } from "../database/prisma.service";
+import { roleHasCapability } from "../organizations/access-policy";
 import type { OrganizationContext } from "../organizations/organization-context.guard";
 import {
   MissingReportExportObjectError,
@@ -29,7 +30,22 @@ import {
   salesExportScope,
 } from "./sales-order-export-access";
 
-const QUEUE_NAME = "project-dawn-sales-order-exports";
+const QUEUE_BASE_NAME = "project-dawn-sales-order-exports";
+
+export function projectDawnExportQueueName(
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  const namespace = (
+    env.PROJECT_DAWN_QUEUE_NAMESPACE?.trim() ||
+    env.NODE_ENV ||
+    "local"
+  ).toLowerCase();
+  if (!/^[a-z0-9_-]{1,40}$/.test(namespace))
+    throw new Error(
+      "PROJECT_DAWN_QUEUE_NAMESPACE must be 1-40 letters, numbers, hyphens, or underscores",
+    );
+  return `${namespace}-${QUEUE_BASE_NAME}`;
+}
 
 @Injectable()
 export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
@@ -72,13 +88,14 @@ export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
       process.env.REPORT_EXPORT_WORKER_ENABLED === "false"
     )
       return;
-    this.queue = new Queue<SalesOrderExportJobData>(QUEUE_NAME, {
+    const queueName = projectDawnExportQueueName();
+    this.queue = new Queue<SalesOrderExportJobData>(queueName, {
       connection: this.redis,
     });
     this.queue.on("error", (error) =>
       this.logger.error(`Export queue error: ${error.message}`),
     );
-    this.worker = new Worker(QUEUE_NAME, (job) => this.processor.process(job), {
+    this.worker = new Worker(queueName, (job) => this.processor.process(job), {
       connection: this.redis,
       concurrency: 1,
     });
@@ -184,29 +201,102 @@ export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
 
   async list(context: OrganizationContext, page = 1, pageSize = 25) {
     this.requireEnabled();
+    const pageNumber = Math.max(1, Math.trunc(page));
+    const limit = Math.min(100, Math.max(1, Math.trunc(pageSize)));
     const rows = await this.prisma.salesOrderExport.findMany({
       where: { organizationId: context.organizationId },
       orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * pageSize,
-      take: Math.min(100, pageSize),
+      select: {
+        id: true,
+        requestedByUserId: true,
+        warehouseScope: true,
+      },
     });
-    const total = await this.prisma.salesOrderExport.count({
-      where: { organizationId: context.organizationId },
+    const userIds = [...new Set(rows.map((row) => row.requestedByUserId))];
+    const [memberships, activeWarehouses, currentScope] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: {
+          organizationId: context.organizationId,
+          userId: { in: userIds },
+          status: "ACTIVE",
+          user: { status: "ACTIVE" },
+        },
+        select: { userId: true, role: true },
+      }),
+      this.prisma.warehouse.findMany({
+        where: {
+          organizationId: context.organizationId,
+          status: "ACTIVE",
+        },
+        select: { id: true },
+      }),
+      authorizedSalesWarehouses(this.prisma, context),
+    ]);
+    const membershipByUser = new Map(
+      memberships.map((membership) => [membership.userId, membership]),
+    );
+    const grants = await this.prisma.membershipWarehouseGrant.findMany({
+      where: {
+        organizationId: context.organizationId,
+        userId: { in: userIds },
+        warehouse: { status: "ACTIVE" },
+      },
+      select: { userId: true, warehouseId: true },
     });
-    const visible = [];
-    for (const row of rows) {
-      try {
-        await this.assertAccessible(context, row);
-        visible.push(this.serialize(row));
-      } catch (error) {
-        if (!(error instanceof ForbiddenException)) throw error;
-      }
+    const grantSetByUser = new Map<string, Set<string>>();
+    for (const grant of grants) {
+      const grantSet = grantSetByUser.get(grant.userId) ?? new Set<string>();
+      grantSet.add(grant.warehouseId);
+      grantSetByUser.set(grant.userId, grantSet);
     }
+    const allActiveWarehouseIds = new Set(activeWarehouses.map(({ id }) => id));
+    const currentWarehouseIds = new Set(currentScope);
+    const visibleIds: string[] = [];
+    for (const row of rows) {
+      const requester = membershipByUser.get(row.requestedByUserId);
+      if (!requester || !roleHasCapability(requester.role, "sales:read"))
+        continue;
+      const requesterWarehouseIds =
+        requester.role === "OWNER" || requester.role === "ADMIN"
+          ? allActiveWarehouseIds
+          : (grantSetByUser.get(row.requestedByUserId) ?? new Set<string>());
+      if (
+        !Array.isArray(row.warehouseScope) ||
+        row.warehouseScope.some(
+          (warehouseId) => typeof warehouseId !== "string",
+        )
+      )
+        continue;
+      const savedScope = this.readScope(row.warehouseScope);
+      if (
+        savedScope.some(
+          (warehouseId) =>
+            !requesterWarehouseIds.has(warehouseId) ||
+            !currentWarehouseIds.has(warehouseId),
+        )
+      )
+        continue;
+      visibleIds.push(row.id);
+    }
+    const total = visibleIds.length;
+    const pageIds = visibleIds.slice(
+      (pageNumber - 1) * limit,
+      pageNumber * limit,
+    );
+    const pageRows = pageIds.length
+      ? await this.prisma.salesOrderExport.findMany({
+          where: {
+            organizationId: context.organizationId,
+            id: { in: pageIds },
+          },
+          orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
+        })
+      : [];
     return {
-      data: visible,
+      data: pageRows.map((row) => this.serialize(row)),
       total,
-      page,
-      page_size: Math.min(100, pageSize),
+      page: pageNumber,
+      page_size: limit,
     };
   }
 

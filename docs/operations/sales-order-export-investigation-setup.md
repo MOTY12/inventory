@@ -4,14 +4,15 @@
 
 This guide prepares a local-only synthetic workflow for investigating large sales-order exports. The export uses the existing `SalesOrder` model and does not modify inventory balances, stock movements, invoices, or customer organizations. The baseline deliberately uses deterministic `createdAt DESC, id DESC` ordering with OFFSET/LIMIT so the later investigation can examine behavior under concurrent writes. It does not implement keyset pagination or an export-wide database snapshot.
 
-**Preparation verification status:** implementation is present in source, but the migration, PostgreSQL integration, 50,000-order seed, CSV run, and benchmark have not been executed in this checkpoint. Do not treat this guide as evidence of a successful run. The seeder requires the explicit `--confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY` argument and refuses non-local hosts or any database other than `inventory_project_dawn`.
+**Preparation verification status:** the additive migration was applied successfully through the repository Prisma configuration to the isolated `inventory_project_dawn` and local development `inventory_dev` databases. Read-only status showed 23/23 migrations in each. `CREATE INDEX CONCURRENTLY` succeeded via `migrate deploy`; the index is `sales_orders_organization_id_created_at_id_export_idx`. No 50,000-order seed, CSV export, or benchmark has run. The seeder requires the explicit `--confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY` argument and refuses non-local hosts or any database other than `inventory_project_dawn`.
 
 ## Architecture
 
 - NestJS routes live under `/api/v1/organizations/current/sales/order-exports`.
 - `SalesOrderExportsService` derives organization context from the active authenticated membership, stores filters and the authorized warehouse scope, and creates an idempotent job record.
 - BullMQ dispatches the job. `SalesOrderExportProcessor` fetches one bounded sales-order page at a time and streams CSV to a temporary file before private object storage upload.
-- Each batch emits a structured log with export ID, batch number, returned count, elapsed query time, first/last order IDs, and cumulative count.
+- Each batch emits `databaseFetchDurationMs`, which times only the awaited Prisma sales-order page retrieval. It excludes row serialization/CSV writing and object-storage upload; it is not end-to-end batch latency.
+- BullMQ uses a queue prefixed by `PROJECT_DAWN_QUEUE_NAMESPACE` (letters, digits, hyphens, or underscores), defaulting to `NODE_ENV` or `local`. Set a unique namespace per environment when Redis is shared.
 - Downloads are streamed through the authenticated API. The API rechecks the requester's current membership and the downloader's current warehouse scope.
 - Existing inventory/reporting export code remains a separate workflow. The new job table uses the shared export status enum and existing CSV serializer/storage conventions.
 
@@ -46,40 +47,55 @@ This is a synthetic baseline contract, not a confirmed finance-team agreement. P
 - Node.js `>=24.22.1`, npm workspace dependencies, and PostgreSQL.
 - A new local database named exactly `inventory_project_dawn`; do not point these commands at `inventory_dev` or a customer database.
 - Redis and the configured local S3-compatible service for asynchronous exports. Existing Compose defaults bind these to loopback; check `.env` for the configured ports without copying credentials into chat or source control.
-- A registered, email-verified active user in the dedicated database. Set `PROJECT_DAWN_OWNER_EMAIL` to that user's email; the generator adds the user as OWNER of the synthetic organization and does not change the user's password or other memberships.
+- A registered, email-verified active user in the dedicated database. Set `PROJECT_DAWN_OWNER_EMAIL` to that user's email. The generator reuses an existing active membership; it adds an OWNER membership only when the synthetic organization has no members and no business/master data. It never changes the user's password or other memberships.
 
-Create the database only if it does not already exist. Example, adjusting port and local PostgreSQL role for this machine:
+Start and inspect the local services using the repository Compose service names:
 
 ```sh
-createdb --host=127.0.0.1 --port=5432 --username=inventory inventory_project_dawn
+docker compose up -d postgres redis s3mock
+docker compose ps
+```
+
+Derive a dedicated URL from the local `.env` connection without printing its credentials. Check whether the database exists before creating it. The current local `.env` maps PostgreSQL to port 5433; Compose's fallback when `POSTGRES_PORT` is unset is 5432. The command derives host, port, role, and credentials from `.env`:
+
+```sh
+export PROJECT_DAWN_DATABASE_URL="$(node --env-file-if-exists=.env --input-type=module -e 'const url = new URL(process.env.DATABASE_URL); url.pathname = "/inventory_project_dawn"; url.searchParams.set("schema", "public"); process.stdout.write(url.toString())')"
+export PROJECT_DAWN_ADMIN_URL="$(node --env-file-if-exists=.env --input-type=module -e 'const url = new URL(process.env.DATABASE_URL); url.pathname = "/postgres"; url.searchParams.delete("schema"); process.stdout.write(url.toString())')"
+if [ "$(psql "$PROJECT_DAWN_ADMIN_URL" -Atc "SELECT 1 FROM pg_database WHERE datname = 'inventory_project_dawn'")" != "1" ]; then
+  createdb --maintenance-db="$PROJECT_DAWN_ADMIN_URL" inventory_project_dawn
+fi
 ```
 
 Configure a dedicated URL in the current shell; do not place production credentials here:
 
 ```sh
-export PROJECT_DAWN_DATABASE_URL='postgresql://<local-user>:<local-password>@127.0.0.1:5432/inventory_project_dawn?schema=public'
 export DATABASE_URL="$PROJECT_DAWN_DATABASE_URL"
 export DATABASE_SCHEMA=public
 ```
 
-The password must be URL-encoded when it contains reserved URL characters. Apply the existing migration set to this new database only:
+The password must be URL-encoded when it contains reserved URL characters. Inspect migration status, then apply the existing additive migration set to this dedicated database:
 
 ```sh
+DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public npx prisma migrate status --config prisma.config.ts
 DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public npm run db:migrate:deploy --workspace=@inventory/api
+DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public npx prisma migrate status --config prisma.config.ts
 ```
 
-The migration adds export metadata and a sales-order ordering index. The index on the existing `sales_orders` table uses `CREATE INDEX CONCURRENTLY` to avoid a long write-blocking index build. Do not run this migration on a production or customer database as part of Project Dawn preparation.
+The migration adds export metadata and a sales-order ordering index. Its `CREATE INDEX CONCURRENTLY` statement was verified through the existing Prisma migration configuration on both local databases. Do not run this migration on a production or customer database as part of Project Dawn preparation.
 
 ## Register the synthetic owner and seed
 
-Start the local services with their dedicated database URL and the Project Dawn feature enabled:
+In one terminal, start the API against the isolated DB. The web server runs in a second terminal:
 
 ```sh
-DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true SALES_ORDER_EXPORT_BATCH_SIZE=500 npm run dev:api
+DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true PROJECT_DAWN_QUEUE_NAMESPACE=project-dawn-local SALES_ORDER_EXPORT_WORKER_ENABLED=true SALES_ORDER_EXPORT_BATCH_SIZE=500 npm run dev:api
+```
+
+```sh
 npm run dev:web
 ```
 
-Open `http://localhost:3000`, register and verify a local account using the development verification mailbox, then set `PROJECT_DAWN_OWNER_EMAIL` in the shell to that same account. The API feature flag is off in production by default; do not enable it outside this local experiment.
+Open `http://localhost:3000`, register and verify a local account using the development verification mailbox, then set `PROJECT_DAWN_OWNER_EMAIL` in the API shell to that same account. The export feature is disabled unless `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true` is explicit; do not enable it outside this local experiment.
 
 Seed exactly 50,000 reproducible draft orders with one valid line each, 100 synthetic customers, 20 products, three branches/warehouses, varied dates and exact NGN amounts. The generator uses seeded randomness, stable synthetic identifiers, and 500-order insert transactions. Every 20th order is cancelled through `SalesOrdersService.cancel`, which records the normal status/audit/outbox transitions and does not reserve stock for draft cancellation.
 
@@ -89,7 +105,9 @@ Seed exactly 50,000 reproducible draft orders with one valid line each, 100 synt
 DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public PROJECT_DAWN_OWNER_EMAIL='<verified-local-user-email>' npm run project-dawn:seed -- --confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY
 ```
 
-The generator refuses remote hosts, non-local database names, production `NODE_ENV`, wrong schemas, missing explicit confirmation, and an already initialized synthetic organization. It does not reset or overwrite. It prints progress every 500 inserts and a final status count.
+The generator refuses remote hosts, non-local database names, production `NODE_ENV`, wrong schemas, and missing explicit confirmation. It takes an exclusive PostgreSQL advisory lock so seed and reset commands cannot overlap. Organization and master-data setup uses one serializable transaction and reuses/validates existing synthetic records. Deterministic order/line batches are inserted together transactionally and existing rows are validated; rerunning the same seed command resumes missing batches without duplicates. Inconsistent records fail closed and are not overwritten. It prints progress every 500 orders and a final status count.
+
+If seeding is interrupted, rerun the same confirmed seed command with the same owner email. It validates completed batches and resumes missing ones. To deliberately clear and reseed, run the confirmed reset below, then rerun seed. Reset uses a serializable transaction, locks the synthetic orders, repeats all status/reservation/invoice/pick/fulfillment safety checks inside the transaction, and removes only sales-order documents plus their scoped audit/outbox/idempotency events. The synthetic organization, membership, products, customers, categories, units, branches, and warehouses remain. If any order progressed beyond DRAFT/CANCELLED or has dependent stock/finance activity, reset refuses before deleting anything.
 
 Verify the exact count without modifying data:
 
@@ -97,7 +115,7 @@ Verify the exact count without modifying data:
 DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public npm run project-dawn:verify
 ```
 
-Reset only the generated draft/cancelled sales orders under the exact `project-dawn-synthetic` organization. The script refuses if it finds reservations, invoices, picks, fulfillments, or any status beyond DRAFT/CANCELLED. It keeps the synthetic organization, owner membership, products, customers, branches, warehouses, and unit. This also requires explicit confirmation:
+Reset only the generated draft/cancelled sales orders under the exact `project-dawn-synthetic` organization. The script refuses if it finds reservations, invoices, picks, fulfillments, or any status beyond DRAFT/CANCELLED. It keeps the synthetic organization, owner membership, products, customers, categories, branches, warehouses, and unit. The whole deletion plus safety check is one serializable transaction. This also requires explicit confirmation:
 
 ```sh
 DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public npm run project-dawn:reset -- --confirm-reset-project-dawn-synthetic-orders
@@ -124,7 +142,7 @@ curl -fS 'http://localhost:4000/api/v1/organizations/current/sales/order-exports
   -H 'Authorization: Bearer <access-token>' -o project-dawn-sales-orders.csv
 ```
 
-The default batch size is 500 and may be set by `SALES_ORDER_EXPORT_BATCH_SIZE` (1–5000). For the recording target set it explicitly to 500. On an unchanged 50,000-order dataset that yields 100 full data batches; a final empty probe may be issued to detect end-of-data. API worker logs show the duration of each page query and its first/last IDs. They do not calculate p95 automatically in this baseline.
+The default batch size is 500 and may be set by `SALES_ORDER_EXPORT_BATCH_SIZE` (1–5000). For the recording target set it explicitly to 500. On an unchanged 50,000-order dataset that yields 100 full data batches; a final empty probe may be issued to detect end-of-data. API worker logs show `databaseFetchDurationMs` for the Prisma page retrieval and its first/last IDs. This timer excludes CSV serialization/writes and object-storage upload. They do not calculate p95 automatically in this baseline.
 
 ## Read-only PostgreSQL inspection
 

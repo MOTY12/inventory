@@ -2,7 +2,24 @@
 
 **Updated:** 2026-12-06 (Africa/Lagos)
 
-## Latest checkpoint — Project Dawn export startup crash fix
+## Latest checkpoint — Project Dawn export preparation hardening (2026-12-06)
+
+- Repository `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, HEAD `8104240` (`origin/develop`); the worktree was clean before this preparation review. The fixes below are uncommitted; no commit was created. The generated TypeScript build-info file was restored to HEAD after typecheck.
+- Fixed seed/reset reuse and recovery: organization/master data can be safely reused after reset; deterministic order and line batches insert with duplicate-safe semantics, validate existing contents and resume missing rows; cancellation resumes only remaining expected draft rows. Inconsistent or progressed records fail closed.
+- Reset now acquires the same local PostgreSQL advisory lock as seeding and performs organization identity check, row locking, all dependent-state safety checks and scoped deletions in one SERIALIZABLE transaction. It retains the synthetic organization and master data. No seed/reset command with confirmation was run; no DB records were changed.
+- Project Dawn BullMQ queue now includes validated `PROJECT_DAWN_QUEUE_NAMESPACE` (defaulting to `NODE_ENV`/`local`) so shared Redis environments can isolate job delivery. Export listing filters current requester membership, role/capability and warehouse authorization before page slicing and total calculation. Batch timing is labeled `databaseFetchDurationMs` and covers only Prisma retrieval, excluding CSV serialization and object-storage upload.
+- Existing Prisma configuration successfully applied the migration containing `CREATE INDEX CONCURRENTLY`; isolated `inventory_project_dawn` read-only migration status reports all 23 migrations up to date. Prior catalog evidence confirmed the index name `sales_orders_organization_id_created_at_id_export_idx`. No migration or database write was performed in this review.
+- Verification run: focused export tests **10/10**; Project Dawn preparation tests **6/6**; API build passed; typecheck passed; lint passed; format check passed; `git diff --check` passed before final progress edits and must be rerun. Seed command without its explicit confirmation safely refused before DB access. No actual seed, reset, export, CSV completeness check, or performance run was performed.
+- Project Dawn remains investigation/preparation, not a roadmap task; roadmap count unchanged at **30/47**. Keyset pagination, export-wide snapshot consistency, duplicate detection and p95 benchmark remain explicitly deferred.
+
+### Exact next steps
+
+1. Restore the generated `apps/web/tsconfig.tsbuildinfo` to HEAD if still modified, then rerun `git diff --check` and inspect final `git status`.
+2. To prepare locally, follow `docs/operations/sales-order-export-investigation-setup.md`: start PostgreSQL/Redis/S3Mock, derive `PROJECT_DAWN_DATABASE_URL` from local `.env`, verify `inventory_project_dawn`, then run read-only Prisma status. Do not reset or recreate an existing database.
+3. Register/verify a local owner against only `inventory_project_dawn`. After explicit owner approval to write synthetic rows, seed with `PROJECT_DAWN_OWNER_EMAIL='<email>' npm run project-dawn:seed -- --confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY`; verify with `npm run project-dawn:verify`. Reset requires its separate explicit command confirmation.
+4. Start API/web with `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true` and a unique `PROJECT_DAWN_QUEUE_NAMESPACE`; exercise authenticated export only on the synthetic organization. Capture database-fetch batch timings separately from serialization/upload. Do not claim 50k completeness or p95 without executing those checks.
+
+## Prior checkpoint — Project Dawn export startup crash fix
 
 - Branch `develop` now points to `e393e17` (`origin/develop` resolves to the same commit); the Project Dawn implementation is committed there. This fix added only the progress-document changes currently uncommitted; no commit was created by this fix.
 - The reported Nest crash was caused by a missing `public.sales_order_exports` table. Sanitized local config inspection showed `NODE_ENV=development`, `localhost:5433/inventory_dev`, and an unset `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED`; code had defaulted the investigation feature on outside production.

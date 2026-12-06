@@ -174,7 +174,9 @@ export class SalesOrderExportProcessor {
         batchSize,
         progress.batchNumber,
       );
-      const durationMs = Number((performance.now() - batchStarted).toFixed(3));
+      const databaseFetchDurationMs = Number(
+        (performance.now() - batchStarted).toFixed(3),
+      );
       if (!data.length) break;
       progress.batchNumber += 1;
       for (const order of data) {
@@ -189,7 +191,7 @@ export class SalesOrderExportProcessor {
           exportId,
           batchNumber: progress.batchNumber,
           returnedRecords: data.length,
-          durationMs,
+          databaseFetchDurationMs,
           firstOrderId: data[0].id,
           lastOrderId: data.at(-1)!.id,
           cumulativeRecords: progress.rowCount,

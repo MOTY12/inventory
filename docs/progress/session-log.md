@@ -633,6 +633,7 @@
 - Checks passed: backup tests 8/8; QA tests 33/33; default `npm test` API/shared 70 passed, 0 failed, 7 skipped, and web 8/8; `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, `npm run validate:env`, Prisma validation and shell syntax. Explicit `RUN_POSTGRES_INTEGRATION=1 npm test` API/shared: 70 passed, 3 failed before assertions due unavailable DB, 4 skipped; web suite did not run in that command. Registry audits failed `ENOTFOUND registry.npmjs.org`; advisory state remains unknown.
 - Actual encrypted backup, S3Mock readback, KMS operations, manifest recovery, restore/migration/reconciliation and RPO/RTO measurements are NOT RUN. Historical local recovery results in prior docs predate this new path. No scheduler or AWS infrastructure provisioned.
 - Exact resume actions are recorded at the top of `docs/progress/next-session.md`: repair local PG18/Docker services, read-only migration status and QA preflight, explicit DB suite, then isolated create/verify/restore and S3Mock recovery tests. Obtain owner decisions before selecting production frequency, RPO/RTO, retention, region/residency, recovery account or scheduler.
+
 # 2026-12-06 — Project Dawn sales-order export baseline
 
 - Started from `develop` at `d33c0ee`, with a clean worktree. Added a dedicated sales-order export baseline, additive Prisma migration, deterministic safety-gated synthetic generator, read-only SQL inspection, five focused tests, and operational setup/CSV contract documentation. No commit or push.
@@ -640,6 +641,7 @@
 - Seed/reset were not run because the user explicitly required a separate safety confirmation before seeding. Production/customer data was not touched.
 - Verification: focused export **5/5**; API build, Prisma validation, typecheck, lint, format, production build; full default test suite API/shared **75/0/7 skipped** and web **8/8**; `git diff --check`. Opt-in PostgreSQL/Redis tests were skipped. API on temporary port 4400 was unreachable; API readiness, authenticated export, CSV download/storage, actual 50k completeness, per-batch p95 and browser acceptance remain unverified.
 - No roadmap task completed; count remains **30/47**. OFFSET/LIMIT baseline has no snapshot guarantee and is not production-accepted. Next steps and seed gate are in `docs/progress/next-session.md` and the setup runbook.
+
 # 2026-12-06 — Project Dawn API startup crash fix
 
 - At final inspection, branch `develop` and `origin/develop` both resolved to `e393e17`, which contains the Project Dawn implementation. This fix did not create a commit; only these progress-document updates remain uncommitted.
@@ -647,3 +649,13 @@
 - Made the feature opt-in, added a table readiness guard and stable 503 response, and contained cleanup database errors. Read-only migration status found the new migration was the only pending migration on local `inventory_dev`; applied it with `migrate deploy`. Catalog verified the table/index; counts were 2 sales orders and 0 export jobs. Migration contains additive table/index DDL only, with no reset or sales data mutation.
 - API build passed; focused export tests **8/8**; lint, format check and `git diff --check` passed. Rebuilt API started against local config with flag unset and with feature enabled/workers disabled; readiness returned **HTTP 200** in both cases; stopped each process. Full suite was not rerun.
 - The feature is opt-in. The isolated synthetic seed confirmation remains outstanding; no seed/reset was run.
+
+# 2026-12-06 — Project Dawn export preparation fixes
+
+- Resumed at `develop` HEAD `8104240` (`origin/develop`) after reviewing the Project Dawn implementation and existing setup instructions. Initial worktree was clean; all current source/test/runbook/progress edits are uncommitted. No commit or push.
+- Fixed safe synthetic reseeding and interruption recovery by reusing/validating the existing synthetic organization and master records, transactionally inserting deterministic batches with skip-duplicate semantics plus exact existing-row validation, and resuming expected cancellations. Reset now serializes against seed/reset and atomically repeats target/safety checks and deletes in one SERIALIZABLE transaction. No seed/reset was executed with confirmation, so no database records changed.
+- Added configurable Project Dawn BullMQ queue namespace. Fixed export list authorization so active membership, role/capability and warehouse filters are applied before page slicing and total calculation. Renamed batch duration telemetry to `databaseFetchDurationMs`; documentation states CSV serialization and object-storage upload are excluded.
+- Verified Prisma migration status on isolated `inventory_project_dawn`: 23 migrations, schema up to date. The existing Prisma migration configuration has already successfully applied the `CREATE INDEX CONCURRENTLY` migration; catalog evidence from that migration run confirmed `sales_orders_organization_id_created_at_id_export_idx`. No migration ran in this session.
+- Updated `docs/operations/sales-order-export-investigation-setup.md` to match the implementation, including current owner membership behavior, safe seed/resume/reset semantics, queue namespace, timing boundary and local database commands.
+- Focused sales export tests: **10/10**. Project Dawn seed/reset preparation tests: **6/6**. API build, typecheck, lint, and format check passed. Seed command without the required confirmation refused before database access. No real seed/reset/export, duplicate check, snapshot verification or p95 measurement was performed.
+- No roadmap item completed; total remains **30/47**. Keyset pagination, export-wide snapshot consistency, automated duplicate detection and final p95 benchmark remain deferred as requested. Next actions are in `docs/progress/next-session.md`.

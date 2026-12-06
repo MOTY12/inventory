@@ -6,7 +6,10 @@ import {
   salesOrderExportHeaderRow,
   serializeSalesOrderExportRow,
 } from "../dist/sales/sales-order-export-csv.js";
-import { SalesOrderExportsService } from "../dist/sales/sales-order-exports.service.js";
+import {
+  projectDawnExportQueueName,
+  SalesOrderExportsService,
+} from "../dist/sales/sales-order-exports.service.js";
 
 test("sales-order export contract has its documented ordered columns", () => {
   assert.equal(
@@ -250,4 +253,109 @@ test("export cleanup contains a missing-table/database error", async () => {
     {},
   );
   await assert.doesNotReject(service.cleanupExpired());
+});
+
+test("queue name uses a validated environment-specific namespace", () => {
+  assert.equal(
+    projectDawnExportQueueName({ PROJECT_DAWN_QUEUE_NAMESPACE: "qa-blue" }),
+    "qa-blue-project-dawn-sales-order-exports",
+  );
+  assert.equal(
+    projectDawnExportQueueName({ NODE_ENV: "production" }),
+    "production-project-dawn-sales-order-exports",
+  );
+  assert.throws(
+    () =>
+      projectDawnExportQueueName({ PROJECT_DAWN_QUEUE_NAMESPACE: "bad:name" }),
+    /PROJECT_DAWN_QUEUE_NAMESPACE/,
+  );
+});
+
+test("export list filters authorization before slicing and total calculation", async () => {
+  const original = process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED;
+  process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED = "true";
+  try {
+    const exportRows = [
+      {
+        id: "revoked-requester-newer",
+        requestedByUserId: "revoked-user",
+        warehouseScope: ["warehouse-a"],
+        requestedAt: new Date("2026-02-03T00:00:00.000Z"),
+      },
+      {
+        id: "outside-current-scope",
+        requestedByUserId: "scoped-manager",
+        warehouseScope: ["warehouse-b"],
+        requestedAt: new Date("2026-02-02T00:00:00.000Z"),
+      },
+      {
+        id: "accessible-older",
+        requestedByUserId: "active-owner",
+        warehouseScope: ["warehouse-a"],
+        requestedAt: new Date("2026-02-01T00:00:00.000Z"),
+      },
+    ];
+    const queries = [];
+    const prisma = {
+      salesOrderExport: {
+        findMany: async (query) => {
+          queries.push(query);
+          if (query.where.id?.in)
+            return exportRows.filter((row) =>
+              query.where.id.in.includes(row.id),
+            );
+          return exportRows;
+        },
+        count: async () => {
+          throw new Error(
+            "count must use the authorized set, not tenant total",
+          );
+        },
+      },
+      membership: {
+        findMany: async () => [
+          { userId: "active-owner", role: "OWNER" },
+          { userId: "scoped-manager", role: "MANAGER" },
+        ],
+      },
+      warehouse: {
+        findMany: async () => [{ id: "warehouse-a" }, { id: "warehouse-b" }],
+      },
+      membershipWarehouseGrant: {
+        findMany: async ({ where }) => {
+          const grants = [
+            { userId: "current-user", warehouseId: "warehouse-a" },
+            { userId: "scoped-manager", warehouseId: "warehouse-b" },
+          ];
+          const userIds =
+            typeof where.userId === "string" ? [where.userId] : where.userId.in;
+          return grants.filter((grant) => userIds.includes(grant.userId));
+        },
+      },
+    };
+    const service = new SalesOrderExportsService(prisma, {}, {});
+    service.schemaAvailable = true;
+    service.serialize = (row) => ({ id: row.id });
+    const result = await service.list(
+      {
+        organizationId: "org-id",
+        userId: "current-user",
+        role: "SALES",
+      },
+      1,
+      1,
+    );
+    assert.deepEqual(result, {
+      data: [{ id: "accessible-older" }],
+      total: 1,
+      page: 1,
+      page_size: 1,
+    });
+    assert.equal("skip" in queries[0], false);
+    assert.equal("take" in queries[0], false);
+  } finally {
+    if (original === undefined)
+      delete process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED;
+    else process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED = original;
+  }
 });
