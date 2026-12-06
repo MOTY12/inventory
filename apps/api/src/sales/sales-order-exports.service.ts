@@ -1,0 +1,472 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { Queue, Worker } from "bullmq";
+import { ReportExportStatus } from "../generated/prisma/enums";
+import { PrismaService } from "../database/prisma.service";
+import type { OrganizationContext } from "../organizations/organization-context.guard";
+import {
+  MissingReportExportObjectError,
+  ReportExportStorage,
+} from "../reporting/report-export-storage";
+import { CreateSalesOrderExportDto } from "./sales-order-exports.dto";
+import {
+  SalesOrderExportProcessor,
+  type SalesOrderExportJobData,
+} from "./sales-order-export.processor";
+import {
+  activeSalesRequester,
+  authorizedSalesWarehouses,
+  salesExportScope,
+} from "./sales-order-export-access";
+
+const QUEUE_NAME = "project-dawn-sales-order-exports";
+
+@Injectable()
+export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(SalesOrderExportsService.name);
+  private queue?: Queue<SalesOrderExportJobData>;
+  private worker?: Worker<SalesOrderExportJobData>;
+  private dispatchTimer?: NodeJS.Timeout;
+  private cleanupTimer?: NodeJS.Timeout;
+  private dispatching = false;
+  private schemaAvailable = false;
+  private readonly redis = {
+    host: process.env.REDIS_HOST ?? "127.0.0.1",
+    port: Number(process.env.REDIS_PORT ?? 6379),
+    password: process.env.REDIS_PASSWORD,
+    maxRetriesPerRequest: null,
+  };
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly processor: SalesOrderExportProcessor,
+    private readonly storage: ReportExportStorage,
+  ) {}
+
+  onModuleInit() {
+    if (!this.enabled() || process.env.DATABASE_CONNECT_ON_STARTUP === "false")
+      return;
+    return this.initializeWorker();
+  }
+
+  private async initializeWorker() {
+    if (!(await this.hasExportSchema())) {
+      this.logger.warn(
+        "Sales-order exports are unavailable because the sales_order_exports migration is not applied",
+      );
+      return;
+    }
+    this.schemaAvailable = true;
+    if (
+      process.env.SALES_ORDER_EXPORT_WORKER_ENABLED === "false" ||
+      process.env.REPORT_EXPORT_WORKER_ENABLED === "false"
+    )
+      return;
+    this.queue = new Queue<SalesOrderExportJobData>(QUEUE_NAME, {
+      connection: this.redis,
+    });
+    this.queue.on("error", (error) =>
+      this.logger.error(`Export queue error: ${error.message}`),
+    );
+    this.worker = new Worker(QUEUE_NAME, (job) => this.processor.process(job), {
+      connection: this.redis,
+      concurrency: 1,
+    });
+    this.worker.on("error", (error) =>
+      this.logger.error(`Export worker error: ${error.message}`),
+    );
+    this.dispatchTimer = setInterval(() => void this.dispatchPending(), 5_000);
+    this.cleanupTimer = setInterval(
+      () => void this.cleanupExpired(),
+      60 * 60 * 1000,
+    );
+    void this.dispatchPending();
+    void this.cleanupExpired();
+  }
+
+  private async hasExportSchema() {
+    try {
+      const rows = await this.prisma.$queryRaw<
+        { table_name: string | null }[]
+      >`SELECT to_regclass(current_schema() || '.sales_order_exports')::text AS table_name`;
+      return Boolean(rows[0]?.table_name);
+    } catch (error) {
+      this.logger.warn(
+        `Could not verify sales-order export schema: ${error instanceof Error ? error.message : "unknown"}`,
+      );
+      return false;
+    }
+  }
+
+  async onModuleDestroy() {
+    if (this.dispatchTimer) clearInterval(this.dispatchTimer);
+    if (this.cleanupTimer) clearInterval(this.cleanupTimer);
+    await this.worker?.close();
+    await this.queue?.close();
+  }
+
+  async create(
+    context: OrganizationContext,
+    dto: CreateSalesOrderExportDto,
+    idempotencyKey: string,
+  ) {
+    this.requireEnabled();
+    if (!idempotencyKey || idempotencyKey.length > 160)
+      throw new BadRequestException(
+        "A valid Idempotency-Key header is required",
+      );
+    if (dto.from && dto.to && new Date(dto.from) > new Date(dto.to))
+      throw new BadRequestException("from must be on or before to");
+    const scope = await authorizedSalesWarehouses(this.prisma, context);
+    if (dto.warehouseId && !scope.includes(dto.warehouseId))
+      throw new ForbiddenException("Warehouse is outside your access scope");
+    const warehouseScope = dto.warehouseId ? [dto.warehouseId] : scope;
+    const filters = this.normalizeFilters(dto);
+    const payloadHash = createHash("sha256")
+      .update(JSON.stringify({ filters, warehouseScope }))
+      .digest("hex");
+    let row = await this.prisma.salesOrderExport.findUnique({
+      where: {
+        organizationId_idempotencyKey: {
+          organizationId: context.organizationId,
+          idempotencyKey,
+        },
+      },
+    });
+    if (row) {
+      if (row.payloadHash !== payloadHash)
+        throw new ConflictException(
+          "Idempotency key was already used for a different export",
+        );
+    } else {
+      try {
+        row = await this.prisma.salesOrderExport.create({
+          data: {
+            organizationId: context.organizationId,
+            requestedByUserId: context.userId,
+            idempotencyKey,
+            payloadHash,
+            filters,
+            warehouseScope,
+            batchSize: this.batchSize(),
+          },
+        });
+      } catch (error) {
+        if (!this.isUniqueViolation(error)) throw error;
+        row = await this.prisma.salesOrderExport.findUnique({
+          where: {
+            organizationId_idempotencyKey: {
+              organizationId: context.organizationId,
+              idempotencyKey,
+            },
+          },
+        });
+        if (!row || row.payloadHash !== payloadHash)
+          throw new ConflictException(
+            "Idempotency key was already used for a different export",
+          );
+      }
+    }
+    if (row.status === ReportExportStatus.PENDING)
+      await this.enqueue(row.id, row.retrySequence);
+    return this.serialize(row);
+  }
+
+  async list(context: OrganizationContext, page = 1, pageSize = 25) {
+    this.requireEnabled();
+    const rows = await this.prisma.salesOrderExport.findMany({
+      where: { organizationId: context.organizationId },
+      orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: Math.min(100, pageSize),
+    });
+    const total = await this.prisma.salesOrderExport.count({
+      where: { organizationId: context.organizationId },
+    });
+    const visible = [];
+    for (const row of rows) {
+      try {
+        await this.assertAccessible(context, row);
+        visible.push(this.serialize(row));
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+      }
+    }
+    return {
+      data: visible,
+      total,
+      page,
+      page_size: Math.min(100, pageSize),
+    };
+  }
+
+  async get(context: OrganizationContext, exportId: string) {
+    const row = await this.find(context, exportId);
+    await this.assertAccessible(context, row);
+    return this.serialize(row);
+  }
+
+  async download(context: OrganizationContext, exportId: string) {
+    const row = await this.find(context, exportId);
+    await this.assertAccessible(context, row);
+    if (
+      row.status !== ReportExportStatus.COMPLETED ||
+      !row.objectKey ||
+      !row.expiresAt ||
+      row.expiresAt <= new Date()
+    )
+      throw new NotFoundException("Completed export is unavailable or expired");
+    try {
+      const file = await this.storage.open(row.objectKey);
+      return { file, filename: `sales-orders-${row.id}.csv` };
+    } catch (error) {
+      if (!(error instanceof MissingReportExportObjectError)) throw error;
+      await this.prisma.salesOrderExport.updateMany({
+        where: {
+          id: row.id,
+          organizationId: context.organizationId,
+          objectKey: row.objectKey,
+        },
+        data: {
+          status: ReportExportStatus.FAILED,
+          objectKey: null,
+          lastError: "Export artifact is missing from object storage",
+        },
+      });
+      throw new NotFoundException("The completed export file is unavailable");
+    }
+  }
+
+  async retry(context: OrganizationContext, exportId: string) {
+    const row = await this.find(context, exportId);
+    await this.assertAccessible(context, row);
+    if (row.status !== ReportExportStatus.FAILED)
+      throw new ConflictException("Only failed exports can be retried");
+    const updated = await this.prisma.salesOrderExport.updateMany({
+      where: {
+        id: row.id,
+        organizationId: context.organizationId,
+        status: ReportExportStatus.FAILED,
+      },
+      data: {
+        status: ReportExportStatus.PENDING,
+        retrySequence: { increment: 1 },
+        attemptCount: 0,
+        lastError: null,
+      },
+    });
+    if (!updated.count)
+      throw new ConflictException("Export retry state changed");
+    const current = await this.find(context, exportId);
+    await this.enqueue(current.id, current.retrySequence);
+    return this.serialize(current);
+  }
+
+  async assertAccessible(
+    context: OrganizationContext,
+    row: { requestedByUserId: string; warehouseScope: unknown },
+  ) {
+    const requester = await activeSalesRequester(
+      this.prisma,
+      context.organizationId,
+      row.requestedByUserId,
+    );
+    const downloader = await activeSalesRequester(
+      this.prisma,
+      context.organizationId,
+      context.userId,
+    );
+    if (!requester || !downloader)
+      throw new ForbiddenException(
+        "Sales order export access is no longer available",
+      );
+    const saved = this.readScope(row.warehouseScope);
+    const requesterScope = await authorizedSalesWarehouses(
+      this.prisma,
+      requester,
+    );
+    if (saved.some((warehouseId) => !requesterScope.includes(warehouseId)))
+      throw new ForbiddenException(
+        "Export requester warehouse access has changed",
+      );
+    const current = await authorizedSalesWarehouses(this.prisma, context);
+    if (saved.some((warehouseId) => !current.includes(warehouseId)))
+      throw new ForbiddenException(
+        "Warehouse access for this export has changed",
+      );
+  }
+
+  async dispatchPending() {
+    if (!this.queue || this.dispatching) return;
+    this.dispatching = true;
+    try {
+      const pending = await this.prisma.salesOrderExport.findMany({
+        where: { status: ReportExportStatus.PENDING },
+        orderBy: { requestedAt: "asc" },
+        take: 100,
+        select: { id: true, retrySequence: true },
+      });
+      for (const row of pending) await this.enqueue(row.id, row.retrySequence);
+    } catch (error) {
+      this.logger.error(
+        `Could not dispatch pending sales-order exports: ${error instanceof Error ? error.message : "unknown"}`,
+      );
+    } finally {
+      this.dispatching = false;
+    }
+  }
+
+  private async cleanupExpired() {
+    try {
+      const now = new Date();
+      const expired = await this.prisma.salesOrderExport.findMany({
+        where: {
+          status: ReportExportStatus.COMPLETED,
+          expiresAt: { lte: now },
+          objectKey: { not: null },
+        },
+        orderBy: { expiresAt: "asc" },
+        take: 50,
+        select: { id: true, objectKey: true },
+      });
+      for (const row of expired) {
+        if (!row.objectKey) continue;
+        try {
+          await this.storage.delete(row.objectKey);
+          await this.prisma.salesOrderExport.updateMany({
+            where: {
+              id: row.id,
+              status: ReportExportStatus.COMPLETED,
+              expiresAt: { lte: now },
+            },
+            data: { status: ReportExportStatus.EXPIRED, objectKey: null },
+          });
+        } catch (error) {
+          this.logger.error(
+            `Expired sales-order export cleanup failed: ${error instanceof Error ? error.message : "unknown"}`,
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.error(
+        `Could not scan for expired sales-order exports: ${error instanceof Error ? error.message : "unknown"}`,
+      );
+    }
+  }
+
+  private async enqueue(exportId: string, retrySequence: number) {
+    if (!this.queue) return;
+    await this.queue.add(
+      "generate",
+      { exportId, retrySequence },
+      {
+        jobId: `${exportId}-${retrySequence}`,
+        attempts: 3,
+        backoff: { type: "exponential", delay: 1000 },
+        removeOnComplete: 500,
+        removeOnFail: 1000,
+      },
+    );
+  }
+
+  async find(context: OrganizationContext, exportId: string) {
+    this.requireEnabled();
+    const row = await this.prisma.salesOrderExport.findFirst({
+      where: { id: exportId, organizationId: context.organizationId },
+    });
+    if (!row) throw new NotFoundException("Sales order export not found");
+    return row;
+  }
+
+  readScope(value: unknown): string[] {
+    return salesExportScope(value);
+  }
+
+  readFilters(value: unknown): CreateSalesOrderExportDto {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return value as CreateSalesOrderExportDto;
+  }
+
+  private normalizeFilters(dto: CreateSalesOrderExportDto) {
+    return Object.fromEntries(
+      Object.entries(dto).filter(([, value]) => value !== undefined),
+    );
+  }
+
+  private batchSize() {
+    const raw = process.env.SALES_ORDER_EXPORT_BATCH_SIZE;
+    if (!raw) return 500;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 1 || value > 5000)
+      throw new Error(
+        "SALES_ORDER_EXPORT_BATCH_SIZE must be an integer from 1 to 5000",
+      );
+    return value;
+  }
+
+  private enabled() {
+    return process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED === "true";
+  }
+
+  private requireEnabled() {
+    if (!this.enabled())
+      throw new ForbiddenException(
+        "Project Dawn sales-order export is disabled",
+      );
+    if (!this.schemaAvailable)
+      throw new ServiceUnavailableException({
+        code: "SALES_ORDER_EXPORT_SCHEMA_UNAVAILABLE",
+        message:
+          "Sales-order exports are unavailable until their database migration is applied",
+      });
+  }
+
+  private isUniqueViolation(error: unknown) {
+    return Boolean(
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "P2002",
+    );
+  }
+
+  private serialize(row: {
+    id: string;
+    status: ReportExportStatus;
+    filters: unknown;
+    warehouseScope: unknown;
+    batchSize: number;
+    rowCount: number | null;
+    fileSizeBytes: bigint | null;
+    lastError: string | null;
+    requestedAt: Date;
+    startedAt: Date | null;
+    completedAt: Date | null;
+    expiresAt: Date | null;
+  }) {
+    return {
+      id: row.id,
+      status: row.status,
+      filters: row.filters,
+      warehouse_scope: this.readScope(row.warehouseScope),
+      batch_size: row.batchSize,
+      row_count: row.rowCount,
+      file_size_bytes: row.fileSizeBytes?.toString() ?? null,
+      last_error: row.lastError,
+      requested_at: row.requestedAt.toISOString(),
+      started_at: row.startedAt?.toISOString() ?? null,
+      completed_at: row.completedAt?.toISOString() ?? null,
+      expires_at: row.expiresAt?.toISOString() ?? null,
+    };
+  }
+}

@@ -2,6 +2,49 @@
 
 Updated: 2026-12-06 (Africa/Lagos)
 
+## Latest checkpoint — Project Dawn API startup crash fix
+
+- Root cause: local `.env` used `localhost:5433/inventory_dev` in development with the feature flag unset; the export feature defaulted on in non-production and queried a missing investigation table.
+- Project Dawn export is now opt-in. If enabled without its table, worker initialization exits cleanly and export endpoints return `503 SALES_ORDER_EXPORT_SCHEMA_UNAVAILABLE`; cleanup scan failures are caught/logged.
+- Rebuilt and started API against configured local services at temporary port 4400. Nest started; `GET /api/v1/health/ready` returned **200**. Stopped the process after verification. Did not migrate `inventory_dev` or change its rows.
+- Regression tests **8/8**, API build, lint, format check and diff check passed. Full suite was not rerun.
+
+### Exact next steps
+
+1. Normal local API startup works with Project Dawn flag unset; the worker will not query its table.
+2. To use this feature on a local DB, verify the intended local target, run `npm run db:migrate:deploy --workspace=@inventory/api`, set `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true` and worker enablement, restart, then verify readiness. Do not migrate production/customer databases for this investigation.
+3. Keep the 50k generator pointed only at the empty isolated `inventory_project_dawn`. The explicitly required safety confirmation has not been received; do not seed or reset. Resume the prior Project Dawn checkpoint after confirmation.
+
+## Previous checkpoint — Project Dawn sales-order export baseline
+## Latest checkpoint — Project Dawn sales-order export baseline
+
+- Repo `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, entry HEAD `d33c0ee`, clean at entry. Project Dawn source/migration/tests/docs are uncommitted; no commit/push. Preserve this work.
+- Built an investigation-only sales-order export workflow: organization and active warehouse authorization; idempotent job creation/retry; queue processing; private storage; status/list/download API; 13-column sanitized CSV; deterministic `createdAt DESC, id DESC` OFFSET/LIMIT batches, batch size default 500 (configurable cap 5000), batch timing logs. Snapshot consistency, keyset pagination, cross-batch completeness, actual 50k export, and p95 remain unverified/incomplete by design.
+- Added isolated deterministic 50k synthetic generator and read-only verify/reset tools. Explicit confirmation is required by the user's request. **No seed or reset was run**; the database currently has 0 orders and 0 export jobs.
+- A new local database `inventory_project_dawn` was created only after confirming it was absent. All 23 current migrations applied to that new empty DB, including `20261206120000_project_dawn_sales_order_exports`; catalog verification confirmed `sales_order_exports` and the new `sales_orders` index. Existing `inventory_dev` and customer data were not reset or changed.
+- API readiness at port 4400 could not be tested because no API process was reachable. Browser acceptance and actual API/CSV download/storage testing remain pending.
+- Final checks: API build, Prisma validation, typecheck, lint, formatting check, production build, focused `node --test apps/api/test/sales-order-export.test.mjs` **5/5**, full `npm test`: API/shared **75 passed, 0 failed, 7 skipped**; web **8/8**; `git diff --check` passed. Opt-in DB/Redis tests were skipped, not passed as integrations. No 50k benchmark or p95 claim.
+- Roadmap unchanged at **30/47**. Project Dawn is investigation work, not a new roadmap task. No commit/push.
+
+### Exact next steps
+
+1. Ask the owner for the explicit safety confirmation required before seeding the isolated database. Without confirmation, continue only with non-seeding code/doc review. Do not run reset.
+2. Before seeding, confirm ignored `.env` still targets local `inventory_project_dawn` on the verified local PostgreSQL host/port, set `PROJECT_DAWN_OWNER_EMAIL` to an active local owner email, and ensure the owner has an active organization membership. Do not disclose credentials. Run `npm run project-dawn:seed` only after explicit confirmation; the command also requires `--confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY`, enforced by the script. It should generate 50,000 orders and associated safe fixtures. Then run `npm run project-dawn:verify` and retain the non-sensitive run/org ID.
+3. Start the API and web against only `inventory_project_dawn`, set `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true`, and configure worker enabled with object storage. Use `docs/operations/sales-order-export-investigation-setup.md` for exact routes, payload and contract. Verify readiness before export and confirm only that isolated owner can access the tenant.
+4. Create and download the export through the documented authenticated API (and UI if available); inspect persisted metadata and private storage; verify exactly 50,000 data rows, all unique identifiers present once, correct stable ordering, and no leakage beyond organization/warehouse scope. Capture each logged batch duration, calculate p95, and state whether it meets 500ms. Do not convert a build/unit pass into performance acceptance.
+5. Record measured findings and open gaps. A production-grade immutable snapshot over both order rows and line rows, safe bounded transaction duration, mutation behavior during export, retry/idempotency, and actual latency need separate verification/design. Do not implement keyset/snapshot unless the owner advances from investigation to that implementation scope.
+6. Keep roadmap at **30/47** and do not alter inventory/reporting behavior. No further migration is required for the current baseline unless schema changes are proposed. Do not commit/push.
+
+### Blockers and outstanding verification
+
+- Required explicit synthetic seed confirmation has not arrived. The generator has not run.
+- API port 4400 was unreachable; no readiness, authenticated API, browser, or CSV/object-storage flow was exercised.
+- No actual 50k population, identifier completeness/duplicate scan, batch timings, p95, or 500ms acceptance result.
+- OFFSET/LIMIT baseline is not snapshot-consistent. Concurrent inserts/updates may produce omissions/duplication; line consistency is not guaranteed across pages. This is an acknowledged investigation finding, not production acceptance.
+- Database migrations are verified only in newly created local `inventory_project_dawn`; no existing database migrated.
+
+## Historical checkpoint — inventory reconciliation investigation
+
 ## Latest checkpoint — posting concurrency and reconciliation
 
 - Started on `develop` at `7f21dd6`; worktree was clean. Current changes are uncommitted. Preserve them; no commit/push/migration/reset/business-data mutation.

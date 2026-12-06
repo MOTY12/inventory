@@ -249,6 +249,7 @@ model Organization {
   lowStockAlerts             LowStockAlert[]
   lowStockAlertHistory       LowStockAlertHistory[]
   reportExports              ReportExport[]
+  salesOrderExports          SalesOrderExport[]
 
   @@map("organizations")
 }
@@ -281,6 +282,7 @@ model Membership {
   createdReorderRules        ReorderRule[]
   lowStockAlertHistory       LowStockAlertHistory[]
   reportExports              ReportExport[]
+  salesOrderExports          SalesOrderExport[]
   createdInvoices            Invoice[]                     @relation("InvoiceCreator")
   issuedInvoices             Invoice[]                     @relation("InvoiceIssuer")
   voidedInvoices             Invoice[]                     @relation("InvoiceVoider")
@@ -749,9 +751,41 @@ model SalesOrder {
   @@unique([organizationId, id])
   @@unique([organizationId, number])
   @@index([organizationId, status, orderDate, id])
+  @@index([organizationId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([organizationId, customerId, orderDate])
   @@index([organizationId, warehouseId, status, orderDate])
   @@map("sales_orders")
+}
+
+model SalesOrderExport {
+  id                String             @id @default(uuid()) @db.Uuid
+  organizationId    String             @map("organization_id") @db.Uuid
+  requestedByUserId String             @map("requested_by_user_id") @db.Uuid
+  idempotencyKey    String             @map("idempotency_key") @db.VarChar(160)
+  payloadHash       String             @map("payload_hash") @db.Char(64)
+  status            ReportExportStatus @default(PENDING)
+  filters           Json
+  warehouseScope    Json               @map("warehouse_scope")
+  batchSize         Int                @default(500) @map("batch_size")
+  rowCount          Int?               @map("row_count")
+  fileSizeBytes     BigInt?            @map("file_size_bytes")
+  objectKey         String?            @unique @map("object_key") @db.VarChar(512)
+  lastError         String?            @map("last_error") @db.VarChar(1000)
+  retrySequence     Int                @default(0) @map("retry_sequence")
+  attemptCount      Int                @default(0) @map("attempt_count")
+  requestedAt       DateTime           @default(now()) @map("requested_at") @db.Timestamptz(3)
+  startedAt         DateTime?          @map("started_at") @db.Timestamptz(3)
+  completedAt       DateTime?          @map("completed_at") @db.Timestamptz(3)
+  expiresAt         DateTime?          @map("expires_at") @db.Timestamptz(3)
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  requesterMembership Membership       @relation(fields: [organizationId, requestedByUserId], references: [organizationId, userId], onDelete: Cascade)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, requestedAt, id])
+  @@index([status, requestedAt])
+  @@index([status, expiresAt])
+  @@map("sales_order_exports")
 }
 
 model SalesOrderLine {

@@ -14,12 +14,17 @@ import {
   TaxRatesController,
 } from "./invoices.controller";
 import { InvoicesService } from "./invoices.service";
+import { SalesOrderExportsController } from "./sales-order-exports.controller";
+import { SalesOrderExportsService } from "./sales-order-exports.service";
+import { SalesOrderExportProcessor } from "./sales-order-export.processor";
+import { ReportExportStorage } from "../reporting/report-export-storage";
 
 @Module({
   imports: [AuthModule, InventoryModule],
   controllers: [
     CustomersController,
     SalesOrdersController,
+    SalesOrderExportsController,
     InvoicesController,
     CustomerPaymentsController,
     TaxRatesController,
@@ -28,6 +33,9 @@ import { InvoicesService } from "./invoices.service";
   providers: [
     CustomersService,
     SalesOrdersService,
+    SalesOrderExportsService,
+    SalesOrderExportProcessor,
+    ReportExportStorage,
     InvoicesService,
     OrganizationContextGuard,
     RoleCapabilityGuard,

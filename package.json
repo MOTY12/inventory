@@ -39,6 +39,9 @@
     "backup:status": "node --env-file-if-exists=.env scripts/backup/status.mjs",
     "backup:retention:dry-run": "node --env-file-if-exists=.env scripts/backup/retention-dry-run.mjs",
     "backup:test": "node --test scripts/backup/*.test.mjs",
+    "project-dawn:seed": "npm run build --workspace=@inventory/api && node --env-file-if-exists=.env scripts/benchmarks/generate-project-dawn-orders.mjs",
+    "project-dawn:verify": "node --env-file-if-exists=.env scripts/benchmarks/generate-project-dawn-orders.mjs --verify",
+    "project-dawn:reset": "node --env-file-if-exists=.env scripts/benchmarks/generate-project-dawn-orders.mjs --reset-synthetic-only",
     "test": "npm run build --workspace=@inventory/shared && npm run build --workspace=@inventory/api && node --test packages/shared/test/*.test.mjs apps/api/test/*.test.mjs && node --experimental-strip-types --test apps/web/test/*.test.mjs",
     "typecheck": "npm run build --workspace=@inventory/shared && npm run typecheck --workspaces --if-present"
   },

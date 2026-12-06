@@ -2,6 +2,27 @@
 
 **Updated:** 2026-12-06 (Africa/Lagos)
 
+## Latest checkpoint — Project Dawn export startup crash fix
+
+- The reported Nest crash was caused by a missing `public.sales_order_exports` table. Sanitized local config inspection showed `NODE_ENV=development`, `localhost:5433/inventory_dev`, and an unset `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED`; code had defaulted the investigation feature on outside production.
+- Made Project Dawn exports explicit opt-in. Worker initialization now checks for the export table and declines to start when its migration is absent; export API calls return structured `503 SALES_ORDER_EXPORT_SCHEMA_UNAVAILABLE`. Expired-export cleanup catches DB errors instead of causing an unhandled rejection.
+- Rebuilt and started the API against the configured local services on temporary loopback port 4400. Nest startup succeeded and `/api/v1/health/ready` returned **HTTP 200**. The process was stopped after verification. No migration was applied to `inventory_dev`; no application/customer rows were modified.
+- Regression coverage: missing migration/startup, explicit opt-in default, cleanup error containment. Focused export tests **8/8**; API build, lint, formatting, and `git diff --check` passed. Full test suite not rerun for this fix.
+- The isolated `inventory_project_dawn` database remains migrated through 23 migrations and empty. Its separate seed confirmation gate remains in effect.
+
+To enable exports on a local database, verify the intended target, run `npm run db:migrate:deploy --workspace=@inventory/api`, set `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true`, and restart. Do not run this investigation migration against production/customer databases.
+
+## Latest checkpoint — Project Dawn sales-order export baseline
+
+- Started on `develop` at HEAD `d33c0ee`; worktree was clean at entry. Project Dawn implementation, migration, tests, and runbook are uncommitted. No commit or push. Existing user data was not reset or modified.
+- Implemented a gated tenant/warehouse-authorized sales-order CSV export baseline: export job metadata, idempotent request/retry flow, queue worker, private object storage integration, status/list/download endpoints, ordered 13-column CSV contract with spreadsheet-formula sanitization and four-decimal quantities/prices, deterministic `createdAt DESC, id DESC` batches, and per-batch latency logs. This is a synthetic investigation baseline using OFFSET/LIMIT; snapshot consistency, completeness checks, and performance targets are not yet demonstrated.
+- Added a deterministic, safety-gated generator for exactly 50,000 synthetic sales orders in an isolated local database. It creates no non-synthetic PII and resets only the dedicated synthetic workspace's eligible documents and related QA artifacts. The generator was NOT run: the request's explicit seed confirmation has not been provided. No production/customer data was touched.
+- Created the previously absent local `inventory_project_dawn` database after checking it did not exist, then applied the repository's 23 Prisma migrations to it. Catalog verification found the expected export table, sales-order index, and migration table; read-only counts were 23 migrations, 0 sales orders, 0 export jobs. No existing database was reset. No export migration was applied to `inventory_dev` or any customer database.
+- Checks: API build, Prisma validation, typecheck, lint, format check, production build, focused export tests **5/5**, full default tests API/shared **75 passed, 0 failed, 7 skipped** and web **8/8**, plus `git diff --check` passed. The 7 skips are opt-in PostgreSQL/Redis tests and do not verify this export against 50k rows. The temporary API on port 4400 was not reachable; readiness, authenticated API, browser workflow, actual CSV storage/download, missing/duplicate ID scan, and p95 latency are NOT VERIFIED. Docker Compose services were reported healthy earlier in this execution, and PostgreSQL on port 5433 accepted connections under approved loopback access.
+- Roadmap remains **30/47**; this investigation does not complete a roadmap task. Preserve the core task count. No approved architecture or inventory behavior was changed.
+
+Next: obtain the required explicit local synthetic-seed confirmation, then run `PROJECT_DAWN_OWNER_EMAIL=<active-local-owner> npm run project-dawn:seed` only after verifying the environment still targets `inventory_project_dawn` and the authenticated owner belongs to the isolated local environment. Run `npm run project-dawn:verify`; start API/web with Project Dawn enabled and workers configured against the isolated database; submit an export through the documented API/UI, record each batch latency, download and verify CSV row/identifier completeness and duplicates, and calculate p95. Do not claim the 500ms p95 target or snapshot consistency until measured/designed and verified. Do not point the generator at an existing/customer DB. Exact commands and the CSV contract are in [sales-order-export-investigation-setup.md](../operations/sales-order-export-investigation-setup.md).
+
 ## Latest checkpoint — inventory reconciliation investigation
 
 - Started on branch `develop`, HEAD `7f21dd6`; worktree was clean. This session's posting-service fix, isolated integration scenario, read-only SQL diagnostics and documentation are uncommitted; preserve them. No migration, reset, production change, live customer mutation, commit, or push.
