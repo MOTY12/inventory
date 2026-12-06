@@ -1,6 +1,18 @@
 # Current state
 
-**Updated:** 2026-11-30 (Africa/Lagos)
+**Updated:** 2026-12-06 (Africa/Lagos)
+
+## Latest checkpoint — inventory reconciliation investigation
+
+- Started on branch `develop`, HEAD `7f21dd6`; worktree was clean. This session's posting-service fix, isolated integration scenario, read-only SQL diagnostics and documentation are uncommitted; preserve them. No migration, reset, production change, live customer mutation, commit, or push.
+- Traced inventory architecture across Prisma `StockMovement`/`InventoryBalance`/`InventoryReservation`/source documents; `InventoryPostingService`; adjustment, transfer, sales reservation/fulfillment and balance-read paths. Existing write paths use organization scope, decimal values, idempotency and same-transaction audit/outbox/projection updates; posting and transfer code locks balance rows. The current API reconciliation endpoint compares on-hand only; the new SQL checks on-hand, reserved, in-transit, negatives, document links and in-progress idempotency records.
+- Reproduced concurrent receipt failure in a new synthetic PostgreSQL integration scenario: standalone movement posting used SERIALIZABLE plus raw `SELECT FOR UPDATE`, which produced SQLSTATE 40001 / Prisma P2010 under ordinary contention. Changed only this standalone transaction to READ COMMITTED because checks follow the explicit balance row lock; outer transaction callers retain caller-selected isolation. The opt-in PostgreSQL integration suite passed **14/14** after this change, including the focused two-product/two-warehouse lifecycle and existing reservations, transfer races, adjustment races, replay and rollback coverage. The new scenario compares exact on-hand/ledger, reserved/reservations, transit/transfer quantities, asserts nonnegative availability, and checks expected final quantities.
+- Ran `scripts/inventory/reconcile-diagnostics.sql` read-only against the configured database with a nonexistent UUID; it parsed and returned zero tenant rows. It did not inspect or alter customer data.
+- No mismatch was observed in the synthetic scenario after the fix. A formal inventory movement reversal command is not present; scenario count correction is a new adjustment and is not represented as reversal. No root cause for any pre-existing customer-data discrepancy is claimed.
+- Verification: opt-in isolated PG inventory integration **14/14**; read-only diagnostics syntax/run succeeded. Default `npm test`: API/shared **70 passed, 0 failed, 7 skipped**; web **8/8 passed**. `npm run qa:test` **33/33**; `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, and Prisma validation passed. Normal sandbox PostgreSQL probes return EPERM; test and SQL ran with loopback-approved execution. Docker CLI daemon access remains unavailable in this session.
+- Roadmap count remains **30/47**. INV-006 remains completed with a regression fix; no roadmap item was newly completed or reopened.
+
+Next: if continuing this investigation, run the authenticated UI/API workflow against a dedicated synthetic QA organization once API/Redis/S3Mock are available; do not run against production/customer data. No performance benchmark was run. For future inventory reversal support, obtain approved behavior for full/partial reversal, reservation interaction and availability before implementation. The current fix and synthetic reconciliation test are complete; no roadmap count change.
 
 ## Latest checkpoint — QUALITY-003 encrypted backup implementation
 

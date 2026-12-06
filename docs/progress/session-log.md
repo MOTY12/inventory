@@ -1,5 +1,16 @@
 # Session log
 
+## 2026-12-06 — inventory reconciliation investigation
+
+- Started on `develop` at HEAD `7f21dd6`, clean worktree; no reset, migration, customer-data mutation, commit or push.
+- Inspected Prisma stock ledger/projection/reservation/transfer/fulfillment schemas, inventory posting and read/adjustment/transfer/sales services, and existing isolated PostgreSQL tests. Found the current `GET .../reconciliation` compares on-hand to ledger only. No public linked inventory reversal service/DTO was found.
+- Added a synthetic isolated PostgreSQL reconciliation scenario with two products and two warehouses: receipts, same-key replay, concurrent receipt posts, order reservation, pick/partial fulfillment, transfer dispatch/receipt, adjustment and correcting count. Exact SQL Decimal reconciliation checks ledger/on-hand, open reservation/reserved projection, transit/transfer projection, nonnegative floors and expected final balances. Added read-only SQL diagnostic queries at `scripts/inventory/reconcile-diagnostics.sql` and an architecture/finding runbook at `docs/operations/inventory-reconciliation-investigation.md`.
+- First PostgreSQL execution reproduced a real concurrent posting failure: standalone SERIALIZABLE movement transaction failed on raw `SELECT FOR UPDATE` with SQLSTATE 40001 / Prisma P2010. Root cause: row-lock contention conflicts with an already established serializable snapshot before lock acquisition. Changed standalone posting transactions to READ COMMITTED while retaining explicit row locking and doing state-dependent checks after the lock. Callers providing an outer transaction keep its isolation.
+- After the fix, opt-in PostgreSQL inventory suite passed **14/14**, including all existing concurrency/rollback/tenant/idempotency tests and the new scenario. The read-only SQL diagnostics successfully parsed/executed against local PG using a nonexistent UUID and returned zero data rows; no tenant data was selected. No large-scale performance run or customer-tenant comparison was run.
+- No unexpected ledger/balance/reservation/transit mismatch occurred in the synthetic scenario after the fix. Formal movement reversal is not exposed; count correction is a distinct adjustment. No roadmap count change (30/47), no new completion claim.
+- Final checks passed: typecheck, lint, format, `npm test` (API/shared 70 pass, 7 opt-in skips; web 8/8), `npm run qa:test` (33/33), full production build and Prisma validation. The isolated inventory PostgreSQL suite passed 14/14; SQL diagnostic ran read-only with a nonexistent UUID. No production/customer data or migration was changed.
+- `git diff --check` and final status inspection passed after checkpoint updates; only the inventory posting fix, integration test, diagnostics and progress/runbook docs are modified. Interactive browser QA and large-scale performance testing were not run. Do not run diagnostic/scenario against production.
+
 ## 2026-11-29 — QUALITY-002 business abuse limits, CSP and recovery
 
 - Resumed on `develop`, clean starting HEAD `abd40c6`; implementation and progress changes remain uncommitted. No commit/push/deploy, migration/reset, credential/account/membership change, or shared Redis mutation.

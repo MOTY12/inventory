@@ -1,6 +1,22 @@
-# Next session — QUALITY-003 encrypted backup verification and QA recovery
+# Next session — finish inventory investigation verification
 
-Updated: 2026-11-30 (Africa/Lagos)
+Updated: 2026-12-06 (Africa/Lagos)
+
+## Latest checkpoint — posting concurrency and reconciliation
+
+- Started on `develop` at `7f21dd6`; worktree was clean. Current changes are uncommitted. Preserve them; no commit/push/migration/reset/business-data mutation.
+- Traced inventory schema/services/tests and added `scripts/inventory/reconcile-diagnostics.sql`, a read-only psql diagnostic scoped by explicit organization UUID. Added `docs/operations/inventory-reconciliation-investigation.md` describing architecture, scenario, findings, commands and limits.
+- A new synthetic isolated PostgreSQL scenario exposed concurrent standalone receipts aborting at raw balance `SELECT FOR UPDATE`: Prisma surfaced PostgreSQL SQLSTATE 40001 as a raw-query failure, while the posting transaction's SERIALIZABLE mode caused the unnecessary abort. Changed standalone `InventoryPostingService.postWarehouseMovement` transactions to READ COMMITTED; the existing explicit balance row lock still serializes each warehouse/product write and checks availability/cost/adjustment snapshot only after lock acquisition. Callers that pass an outer transaction keep that transaction's isolation. This is the evidence-based targeted fix; no API/schema change.
+- Opt-in inventory PostgreSQL suite passed **14/14** with the new scenario. It verifies exact final balance assertions for two products and two warehouses, duplicate receipt idempotency, concurrent receipts, sales reserve/pick/partial fulfill, transfer dispatch/receipt and adjustment plus correcting count; SQL compares ledger, balance, reservations and transit. Existing suite additionally passed race, rollback, retry and tenant tests. Read-only diagnostics ran against a nonexistent UUID and returned zero rows. No customer data was read or changed.
+- Formal inventory reversal is not currently exposed by the posting service/DTO. The scenario's second stock count corrects the prior count via a compensating adjustment, not a linked `REVERSAL`. This limitation is documented; do not implement reversal without approved business semantics.
+- Roadmap stays **30/47**; INV-006 remains complete, no count change. Docker socket access is blocked in sandbox, normal local DB probes return EPERM, but the isolated PostgreSQL test and read-only SQL were executed successfully with authorized loopback access. No large-scale EXPLAIN ANALYZE/performance benchmark was run.
+
+### Final checks and immediate next steps
+
+1. Current implementation checks completed: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test` (API/shared 70 pass, 7 skipped; web 8/8), `npm run qa:test` (33/33), `npm run build`, Prisma validation, and final opt-in isolated inventory PostgreSQL suite (14/14). Read-only diagnostic SQL parsed/executed against a nonexistent org UUID and returned zero rows. `git diff --check` passed and final status was inspected; no unrelated/generated files remain modified.
+2. Use Chrome/API acceptance against an isolated synthetic QA organization once API/Redis/S3Mock are reachable; do not point the scenario or SQL at production/customer data.
+3. No large-scale `EXPLAIN ANALYZE` or load benchmark was run. Do not interpret the two-product test timing as a performance benchmark.
+4. Keep reconciliation API on-hand-only unless the owner authorizes an expanded response contract. Get approval for linked inventory reversal semantics before building that workflow.
 
 ## Latest checkpoint — QUALITY-003 implementation
 

@@ -765,7 +765,12 @@ export class InventoryPostingService {
         return await (transaction
           ? execute(transaction)
           : this.prisma.$transaction(execute, {
-              isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+              // The balance row is explicitly locked before availability,
+              // costing, or adjustment-snapshot checks. READ COMMITTED lets a
+              // waiting writer observe the prior commit after it acquires that
+              // lock; SERIALIZABLE instead aborts this raw FOR UPDATE path with
+              // SQLSTATE 40001 during ordinary concurrent receipts.
+              isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
             }));
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -794,8 +799,9 @@ export class InventoryPostingService {
             if (original) return original;
           }
         }
-        if (!transaction && isSerializationFailure(error) && attempt < 2)
+        if (!transaction && isSerializationFailure(error) && attempt < 2) {
           continue;
+        }
         throw error;
       }
     }

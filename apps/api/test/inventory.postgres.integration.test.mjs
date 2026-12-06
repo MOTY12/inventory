@@ -4138,6 +4138,333 @@ test(
           assert.equal(finalSource.inTransit.toString(), "2");
         },
       );
+      await t.test(
+        "stock reconciliation investigation: concurrent receipts, reservations, transfers, and count correction",
+        async () => {
+          const reconBranch = await locations.createBranch(
+            contextA,
+            ownerA.userId,
+            { name: `Reconciliation ${randomUUID()}` },
+          );
+          const reconWarehouse = await locations.createWarehouse(
+            contextA,
+            ownerA.userId,
+            {
+              branchId: reconBranch.id,
+              name: `Reconciliation ${randomUUID()}`,
+              code: `RC-${randomUUID().slice(0, 8)}`,
+            },
+          );
+          const reconProducts = await Promise.all(
+            ["Widget A", "Widget B"].map((name) =>
+              catalog.createProduct(contextA, ownerA.userId, {
+                name: `${name} ${randomUUID()}`,
+                sku: `RECON-${randomUUID()}`,
+                baseUnitId: unit.id,
+              }),
+            ),
+          );
+          const [productA, productB] = reconProducts;
+          const postReceipt = (productId, key, quantity) =>
+            inventory.postWarehouseMovement(contextA, ownerA.userId, key, {
+              warehouseId: warehouse.id,
+              productId,
+              documentType: "RECON_INVESTIGATION_RECEIPT",
+              documentId: randomUUID(),
+              movementType: "RECEIPT",
+              quantityDelta: quantity,
+              costPerBaseUnit: "2.5000",
+              costCurrency: "NGN",
+            });
+
+          const openingA = await inventory.postWarehouseMovement(
+            contextA,
+            ownerA.userId,
+            `recon-opening-${randomUUID()}`,
+            {
+              warehouseId: warehouse.id,
+              productId: productA.id,
+              documentType: "RECON_INVESTIGATION_OPENING",
+              documentId: randomUUID(),
+              movementType: "OPENING_BALANCE",
+              quantityDelta: "10",
+              costPerBaseUnit: "2.5000",
+              costCurrency: "NGN",
+            },
+          );
+          const openingB = await inventory.postWarehouseMovement(
+            contextA,
+            ownerA.userId,
+            `recon-opening-${randomUUID()}`,
+            {
+              warehouseId: warehouse.id,
+              productId: productB.id,
+              documentType: "RECON_INVESTIGATION_OPENING",
+              documentId: randomUUID(),
+              movementType: "OPENING_BALANCE",
+              quantityDelta: "6",
+              costPerBaseUnit: "2.5000",
+              costCurrency: "NGN",
+            },
+          );
+          assert.equal(openingA.quantityDelta.toString(), "10");
+          assert.equal(openingB.quantityDelta.toString(), "6");
+
+          const replayKey = `recon-receipt-replay-${randomUUID()}`;
+          const receipt = await postReceipt(productA.id, replayKey, "2");
+          const replay = await inventory.postWarehouseMovement(
+            contextA,
+            ownerA.userId,
+            replayKey,
+            {
+              warehouseId: warehouse.id,
+              productId: productA.id,
+              documentType: "RECON_INVESTIGATION_RECEIPT",
+              documentId: receipt.documentId,
+              movementType: "RECEIPT",
+              quantityDelta: "2",
+              costPerBaseUnit: "2.5000",
+              costCurrency: "NGN",
+            },
+          );
+          assert.equal(replay.id, receipt.id);
+          const concurrentReceipts = await Promise.all([
+            postReceipt(productA.id, `recon-concurrent-${randomUUID()}`, "1"),
+            postReceipt(productA.id, `recon-concurrent-${randomUUID()}`, "2"),
+          ]);
+          assert.equal(concurrentReceipts.length, 2);
+          assert.equal(
+            await prisma.stockMovement.count({
+              where: {
+                organizationId: contextA.organizationId,
+                id: receipt.id,
+              },
+            }),
+            1,
+          );
+
+          const customer = await customers.create(contextA, ownerA.userId, {
+            name: `Reconciliation customer ${randomUUID()}`,
+          });
+          const order = await salesOrders.create(
+            contextA,
+            ownerA.userId,
+            {
+              customerId: customer.id,
+              warehouseId: warehouse.id,
+              currency: "NGN",
+              lines: [
+                { productId: productA.id, quantity: "4", unitPrice: "5" },
+              ],
+            },
+            `recon-sales-order-${randomUUID()}`,
+          );
+          await salesOrders.confirm(
+            contextA,
+            ownerA.userId,
+            order.id,
+            `recon-confirm-${randomUUID()}`,
+          );
+          const reservedBalance =
+            await prisma.inventoryBalance.findUniqueOrThrow({
+              where: {
+                organizationId_warehouseId_productId: {
+                  organizationId: contextA.organizationId,
+                  warehouseId: warehouse.id,
+                  productId: productA.id,
+                },
+              },
+            });
+          assert.equal(reservedBalance.onHand.toString(), "15");
+          assert.equal(reservedBalance.reserved.toString(), "4");
+          await salesOrders.pick(
+            contextA,
+            ownerA.userId,
+            order.id,
+            `recon-pick-${randomUUID()}`,
+            {
+              lines: [{ salesOrderLineId: order.lines[0].id, quantity: "3" }],
+            },
+          );
+          await salesOrders.fulfill(
+            contextA,
+            ownerA.userId,
+            order.id,
+            `recon-fulfill-${randomUUID()}`,
+            {
+              lines: [{ salesOrderLineId: order.lines[0].id, quantity: "2" }],
+            },
+          );
+
+          const transfer = await transfers.create(contextA, ownerA.userId, {
+            sourceWarehouseId: warehouse.id,
+            destinationWarehouseId: reconWarehouse.id,
+            lines: [{ productId: productB.id, quantity: "3" }],
+          });
+          await transfers.submit(contextA, ownerA.userId, transfer.id);
+          await transfers.dispatch(
+            contextA,
+            ownerA.userId,
+            transfer.id,
+            `recon-dispatch-${randomUUID()}`,
+          );
+          const transferDetail = await transfers.get(contextA, transfer.id);
+          await transfers.receive(
+            contextA,
+            ownerA.userId,
+            transfer.id,
+            `recon-receive-${randomUUID()}`,
+            {
+              lines: [
+                { transferLineId: transferDetail.lines[0].id, quantity: "3" },
+              ],
+            },
+          );
+
+          const countUp = await adjustments.create(
+            contextA,
+            ownerA.userId,
+            warehouse.id,
+            {
+              productId: productB.id,
+              countedQuantity: "4",
+              reason: "Synthetic investigation count correction",
+            },
+          );
+          await adjustments.post(
+            contextA,
+            ownerA.userId,
+            warehouse.id,
+            countUp.id,
+          );
+          const countCorrection = await adjustments.create(
+            contextA,
+            ownerA.userId,
+            warehouse.id,
+            {
+              productId: productB.id,
+              countedQuantity: "3",
+              reason: "Synthetic correction to prior count",
+            },
+          );
+          await adjustments.post(
+            contextA,
+            ownerA.userId,
+            warehouse.id,
+            countCorrection.id,
+          );
+
+          const reconciliation = await prisma.$queryRaw`
+            WITH keys AS (
+              SELECT organization_id, warehouse_id, product_id
+              FROM inventory_balances
+              WHERE organization_id = ${contextA.organizationId}::uuid
+                AND product_id IN (${productA.id}::uuid, ${productB.id}::uuid)
+              UNION
+              SELECT organization_id, warehouse_id, product_id
+              FROM stock_movements
+              WHERE organization_id = ${contextA.organizationId}::uuid
+                AND product_id IN (${productA.id}::uuid, ${productB.id}::uuid)
+            ), ledger AS (
+              SELECT organization_id, warehouse_id, product_id,
+                SUM(quantity_delta) AS quantity
+              FROM stock_movements
+              WHERE organization_id = ${contextA.organizationId}::uuid
+                AND product_id IN (${productA.id}::uuid, ${productB.id}::uuid)
+              GROUP BY organization_id, warehouse_id, product_id
+            ), reservations AS (
+              SELECT organization_id, warehouse_id, product_id,
+                SUM(quantity - fulfilled_quantity - released_quantity) AS quantity
+              FROM inventory_reservations
+              WHERE organization_id = ${contextA.organizationId}::uuid
+                AND product_id IN (${productA.id}::uuid, ${productB.id}::uuid)
+              GROUP BY organization_id, warehouse_id, product_id
+            ), transit AS (
+              SELECT t.organization_id, t.source_warehouse_id AS warehouse_id,
+                tl.product_id, SUM(dl.quantity) - COALESCE(SUM(rl.quantity), 0) AS quantity
+              FROM stock_transfers t
+              JOIN stock_transfer_lines tl
+                ON tl.organization_id = t.organization_id AND tl.transfer_id = t.id
+              JOIN stock_transfer_dispatches d
+                ON d.organization_id = t.organization_id AND d.transfer_id = t.id
+              JOIN stock_transfer_dispatch_lines dl
+                ON dl.organization_id = d.organization_id AND dl.transfer_line_id = tl.id
+              LEFT JOIN stock_transfer_receipt_lines rl
+                ON rl.organization_id = tl.organization_id AND rl.transfer_line_id = tl.id
+              WHERE t.organization_id = ${contextA.organizationId}::uuid
+                AND tl.product_id IN (${productA.id}::uuid, ${productB.id}::uuid)
+              GROUP BY t.organization_id, t.source_warehouse_id, tl.product_id
+            )
+            SELECT k.warehouse_id, k.product_id,
+              COALESCE(b.on_hand, 0::numeric) AS balance_on_hand,
+              COALESCE(l.quantity, 0::numeric) AS ledger_on_hand,
+              COALESCE(b.reserved, 0::numeric) AS balance_reserved,
+              COALESCE(r.quantity, 0::numeric) AS reservation_open,
+              COALESCE(b.in_transit, 0::numeric) AS balance_in_transit,
+              COALESCE(x.quantity, 0::numeric) AS transfer_in_transit
+            FROM keys k
+            LEFT JOIN inventory_balances b USING (organization_id, warehouse_id, product_id)
+            LEFT JOIN ledger l USING (organization_id, warehouse_id, product_id)
+            LEFT JOIN reservations r USING (organization_id, warehouse_id, product_id)
+            LEFT JOIN transit x USING (organization_id, warehouse_id, product_id)
+            ORDER BY k.warehouse_id, k.product_id
+          `;
+          assert.ok(reconciliation.length >= 3);
+          for (const row of reconciliation) {
+            assert.equal(
+              row.balance_on_hand.toString(),
+              row.ledger_on_hand.toString(),
+              `on-hand mismatch for ${row.warehouse_id}/${row.product_id}`,
+            );
+            assert.equal(
+              row.balance_reserved.toString(),
+              row.reservation_open.toString(),
+              `reservation mismatch for ${row.warehouse_id}/${row.product_id}`,
+            );
+            assert.equal(
+              row.balance_in_transit.toString(),
+              row.transfer_in_transit.toString(),
+              `in-transit mismatch for ${row.warehouse_id}/${row.product_id}`,
+            );
+            assert.ok(row.balance_on_hand.greaterThanOrEqualTo(0));
+            assert.ok(row.balance_reserved.greaterThanOrEqualTo(0));
+            assert.ok(
+              row.balance_on_hand.greaterThanOrEqualTo(row.balance_reserved),
+            );
+            assert.ok(row.balance_in_transit.greaterThanOrEqualTo(0));
+          }
+          const expectedFinals = new Map([
+            [`${warehouse.id}:${productA.id}`, ["13", "2", "0"]],
+            [`${warehouse.id}:${productB.id}`, ["3", "0", "0"]],
+            [`${reconWarehouse.id}:${productB.id}`, ["3", "0", "0"]],
+          ]);
+          for (const row of reconciliation) {
+            const expected = expectedFinals.get(
+              `${row.warehouse_id}:${row.product_id}`,
+            );
+            assert.ok(expected, "scenario produced an unexpected balance key");
+            assert.deepEqual(
+              [
+                row.balance_on_hand.toString(),
+                row.balance_reserved.toString(),
+                row.balance_in_transit.toString(),
+              ],
+              expected,
+            );
+          }
+          assert.equal(reconciliation.length, expectedFinals.size);
+          assert.equal(
+            (
+              await salesOrders.reconcileReservations(
+                contextA,
+                warehouse.id,
+                productA.id,
+              )
+            ).reconciled,
+            true,
+          );
+        },
+      );
     } finally {
       if (prisma) await prisma.$disconnect();
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
