@@ -1,27 +1,28 @@
-# Next session — finish inventory investigation verification
+# Next session — Project Dawn export startup fix and benchmark preparation
 
 Updated: 2026-12-06 (Africa/Lagos)
 
 ## Latest checkpoint — Project Dawn API startup crash fix
 
+- Current branch `develop` is at `e393e17` (`origin/develop` resolves to the same commit), containing the Project Dawn implementation. Only progress documentation from this crash-fix session is uncommitted; no commit was created here.
 - Root cause: local `.env` used `localhost:5433/inventory_dev` in development with the feature flag unset; the export feature defaulted on in non-production and queried a missing investigation table.
 - Project Dawn export is now opt-in. If enabled without its table, worker initialization exits cleanly and export endpoints return `503 SALES_ORDER_EXPORT_SCHEMA_UNAVAILABLE`; cleanup scan failures are caught/logged.
-- Rebuilt and started API against configured local services at temporary port 4400. Nest started; `GET /api/v1/health/ready` returned **200**. Stopped the process after verification. Did not migrate `inventory_dev` or change its rows.
+- Read-only migration status showed exactly one pending migration on local `inventory_dev`; applied only `20261206120000_project_dawn_sales_order_exports` using `migrate deploy`. Catalog check confirmed its table and exact index; current counts are 2 sales orders and 0 export jobs. Migration is additive table/index DDL; no sales records were updated/deleted and no reset occurred.
+- Rebuilt and started API against configured local services on temporary port 4400 with the feature flag unset, then with it enabled and workers disabled. Nest started in both runs; readiness returned **200** both times. Stopped each process after verification. No customer database was touched.
 - Regression tests **8/8**, API build, lint, format check and diff check passed. Full suite was not rerun.
 
 ### Exact next steps
 
 1. Normal local API startup works with Project Dawn flag unset; the worker will not query its table.
-2. To use this feature on a local DB, verify the intended local target, run `npm run db:migrate:deploy --workspace=@inventory/api`, set `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true` and worker enablement, restart, then verify readiness. Do not migrate production/customer databases for this investigation.
+2. The configured local `inventory_dev` and isolated `inventory_project_dawn` databases now include all 23 migrations. To use the feature, set `PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED=true`, enable the worker and required storage/Redis services, restart, and verify readiness. Do not migrate production/customer databases for this investigation.
 3. Keep the 50k generator pointed only at the empty isolated `inventory_project_dawn`. The explicitly required safety confirmation has not been received; do not seed or reset. Resume the prior Project Dawn checkpoint after confirmation.
 
-## Previous checkpoint — Project Dawn sales-order export baseline
-## Latest checkpoint — Project Dawn sales-order export baseline
+## Baseline implementation checkpoint — before startup fix
 
-- Repo `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, entry HEAD `d33c0ee`, clean at entry. Project Dawn source/migration/tests/docs are uncommitted; no commit/push. Preserve this work.
+- Repo `/Users/newuser/Documents/GitHub/inventory`, branch `develop`, entry HEAD `d33c0ee`, clean at entry. Project Dawn source/migration/tests/docs are now in commit `e393e17`; preserve this implementation.
 - Built an investigation-only sales-order export workflow: organization and active warehouse authorization; idempotent job creation/retry; queue processing; private storage; status/list/download API; 13-column sanitized CSV; deterministic `createdAt DESC, id DESC` OFFSET/LIMIT batches, batch size default 500 (configurable cap 5000), batch timing logs. Snapshot consistency, keyset pagination, cross-batch completeness, actual 50k export, and p95 remain unverified/incomplete by design.
 - Added isolated deterministic 50k synthetic generator and read-only verify/reset tools. Explicit confirmation is required by the user's request. **No seed or reset was run**; the database currently has 0 orders and 0 export jobs.
-- A new local database `inventory_project_dawn` was created only after confirming it was absent. All 23 current migrations applied to that new empty DB, including `20261206120000_project_dawn_sales_order_exports`; catalog verification confirmed `sales_order_exports` and the new `sales_orders` index. Existing `inventory_dev` and customer data were not reset or changed.
+- A new local database `inventory_project_dawn` was created only after confirming it was absent. All 23 current migrations applied to that new empty DB, including `20261206120000_project_dawn_sales_order_exports`; catalog verification confirmed `sales_order_exports` and the new `sales_orders` index. At that checkpoint no migration had yet been applied to `inventory_dev`; the later crash-fix checkpoint records the subsequent additive local migration.
 - API readiness at port 4400 could not be tested because no API process was reachable. Browser acceptance and actual API/CSV download/storage testing remain pending.
 - Final checks: API build, Prisma validation, typecheck, lint, formatting check, production build, focused `node --test apps/api/test/sales-order-export.test.mjs` **5/5**, full `npm test`: API/shared **75 passed, 0 failed, 7 skipped**; web **8/8**; `git diff --check` passed. Opt-in DB/Redis tests were skipped, not passed as integrations. No 50k benchmark or p95 claim.
 - Roadmap unchanged at **30/47**. Project Dawn is investigation work, not a new roadmap task. No commit/push.
@@ -41,7 +42,7 @@ Updated: 2026-12-06 (Africa/Lagos)
 - API port 4400 was unreachable; no readiness, authenticated API, browser, or CSV/object-storage flow was exercised.
 - No actual 50k population, identifier completeness/duplicate scan, batch timings, p95, or 500ms acceptance result.
 - OFFSET/LIMIT baseline is not snapshot-consistent. Concurrent inserts/updates may produce omissions/duplication; line consistency is not guaranteed across pages. This is an acknowledged investigation finding, not production acceptance.
-- Database migrations are verified only in newly created local `inventory_project_dawn`; no existing database migrated.
+- The additive migration has been applied to both local `inventory_dev` and isolated `inventory_project_dawn`; no customer database migrated.
 
 ## Historical checkpoint — inventory reconciliation investigation
 

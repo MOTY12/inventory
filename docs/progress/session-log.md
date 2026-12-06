@@ -642,7 +642,8 @@
 - No roadmap task completed; count remains **30/47**. OFFSET/LIMIT baseline has no snapshot guarantee and is not production-accepted. Next steps and seed gate are in `docs/progress/next-session.md` and the setup runbook.
 # 2026-12-06 — Project Dawn API startup crash fix
 
+- At final inspection, branch `develop` and `origin/develop` both resolved to `e393e17`, which contains the Project Dawn implementation. This fix did not create a commit; only these progress-document updates remain uncommitted.
 - Root cause was the export worker starting by default in local development and querying `sales_order_exports` before its migration was applied to `inventory_dev`.
-- Made the feature opt-in, added a table readiness guard and stable 503 response, and contained cleanup database errors. Did not migrate `inventory_dev` or modify its rows.
-- API build passed; focused export tests **8/8**; lint, format check and `git diff --check` passed. Rebuilt API started against local config; `/api/v1/health/ready` returned **HTTP 200**; then stopped the API. Full suite was not rerun.
-- Enable only after verifying a local DB target and applying additive migration. Synthetic seed confirmation remains outstanding.
+- Made the feature opt-in, added a table readiness guard and stable 503 response, and contained cleanup database errors. Read-only migration status found the new migration was the only pending migration on local `inventory_dev`; applied it with `migrate deploy`. Catalog verified the table/index; counts were 2 sales orders and 0 export jobs. Migration contains additive table/index DDL only, with no reset or sales data mutation.
+- API build passed; focused export tests **8/8**; lint, format check and `git diff --check` passed. Rebuilt API started against local config with flag unset and with feature enabled/workers disabled; readiness returned **HTTP 200** in both cases; stopped each process. Full suite was not rerun.
+- The feature is opt-in. The isolated synthetic seed confirmation remains outstanding; no seed/reset was run.
