@@ -11,6 +11,22 @@ import {
   SalesOrderExportsService,
 } from "../dist/sales/sales-order-exports.service.js";
 
+function syntheticOrder(number) {
+  return {
+    id: `order-${number}`,
+    number: `PD-${String(number).padStart(6, "0")}`,
+    status: "DRAFT",
+    orderDate: new Date("2025-01-01T00:00:00.000Z"),
+    currency: "NGN",
+    subtotal: { toFixed: () => "10.0000" },
+    total: { toFixed: () => "10.0000" },
+    createdAt: new Date("2025-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2025-01-01T00:00:00.000Z"),
+    customer: { id: "customer-id", name: "Synthetic Customer" },
+    warehouse: { id: "warehouse-id", name: "Synthetic Warehouse" },
+  };
+}
+
 test("sales-order export contract has its documented ordered columns", () => {
   assert.equal(
     salesOrderExportHeaderRow(),
@@ -104,18 +120,37 @@ test("worker streams full and final partial baseline batches into the contract C
     retrySequence: 0,
     status: "PENDING",
     warehouseScope: ["warehouse-id"],
-    filters: {},
+    filters: {
+      status: "DRAFT",
+      customerId: "customer-id",
+      from: "2025-01-01",
+      to: "2025-12-31",
+      q: "PD-",
+    },
     batchSize: 500,
   };
   const stored = [];
   const calls = [];
+  const batchProgress = [];
+  let countWhere;
   const prisma = {
     salesOrderExport: {
       findUnique: async () => row,
-      update: async ({ data }) => Object.assign(row, data),
       updateMany: async ({ data }) => {
         Object.assign(row, data);
+        if (
+          "rowCount" in data &&
+          "completedBatches" in data &&
+          !("status" in data)
+        )
+          batchProgress.push({ ...data });
         return { count: 1 };
+      },
+    },
+    salesOrder: {
+      count: async ({ where }) => {
+        countWhere = where;
+        return 705;
       },
     },
     membership: {
@@ -134,22 +169,9 @@ test("worker streams full and final partial baseline batches into the contract C
   processor.fetchBatch = async (_org, _scope, _filters, size, batch) => {
     calls.push({ size, batch });
     const length = Math.min(size, 705 - offset);
-    const orders = Array.from({ length }, (_, index) => {
-      const number = offset + index + 1;
-      return {
-        id: `order-${number}`,
-        number: `PD-${String(number).padStart(6, "0")}`,
-        status: "DRAFT",
-        orderDate: new Date("2025-01-01T00:00:00.000Z"),
-        currency: "NGN",
-        subtotal: { toFixed: () => "10.0000" },
-        total: { toFixed: () => "10.0000" },
-        createdAt: new Date("2025-01-01T00:00:00.000Z"),
-        updatedAt: new Date("2025-01-01T00:00:00.000Z"),
-        customer: { id: "customer-id", name: "Synthetic Customer" },
-        warehouse: { id: "warehouse-id", name: "Synthetic Warehouse" },
-      };
-    });
+    const orders = Array.from({ length }, (_, index) =>
+      syntheticOrder(offset + index + 1),
+    );
     offset += length;
     return orders;
   };
@@ -165,12 +187,323 @@ test("worker streams full and final partial baseline batches into the contract C
   ]);
   assert.equal(row.status, "COMPLETED");
   assert.equal(row.rowCount, 705);
+  assert.equal(row.totalRecordCount, 705);
+  assert.equal(row.completedBatches, 2);
+  assert.deepEqual(countWhere, {
+    organizationId: "organization-id",
+    warehouseId: { in: ["warehouse-id"] },
+    status: "DRAFT",
+    customerId: "customer-id",
+    orderDate: {
+      gte: new Date("2025-01-01"),
+      lte: new Date("2025-12-31"),
+    },
+    number: { contains: "PD-", mode: "insensitive" },
+  });
+  assert.deepEqual(
+    batchProgress.map(({ rowCount, completedBatches }) => ({
+      rowCount,
+      completedBatches,
+    })),
+    [
+      { rowCount: 500, completedBatches: 1 },
+      { rowCount: 705, completedBatches: 2 },
+    ],
+  );
   assert.equal(stored.length, 1);
   assert.equal(stored[0].length, stored[0].content.length);
   const csv = stored[0].content.toString("utf8");
   assert.ok(csv.startsWith('\uFEFF"Order ID"'));
   assert.ok(csv.includes('"order-705"'));
   assert.equal(csv.split("\r\n").filter(Boolean).length, 706);
+});
+
+test("50,000 records persist actual progress once per 500-row batch", async () => {
+  const total = 50_000;
+  const row = {
+    id: "export-50k",
+    organizationId: "organization-id",
+    requestedByUserId: "owner-id",
+    retrySequence: 0,
+    status: "PENDING",
+    warehouseScope: ["warehouse-id"],
+    filters: {},
+    batchSize: 500,
+  };
+  const batchWrites = [];
+  let largestFetchedBatch = 0;
+  let countWhere;
+  const prisma = {
+    salesOrderExport: {
+      findUnique: async () => row,
+      updateMany: async ({ data }) => {
+        Object.assign(row, data);
+        if (
+          "rowCount" in data &&
+          "completedBatches" in data &&
+          !("status" in data)
+        )
+          batchWrites.push({
+            rowCount: data.rowCount,
+            completedBatches: data.completedBatches,
+          });
+        return { count: 1 };
+      },
+    },
+    salesOrder: {
+      count: async ({ where }) => {
+        countWhere = where;
+        return total;
+      },
+      findMany: async ({ skip, take }) => {
+        const length = Math.min(take, total - skip);
+        largestFetchedBatch = Math.max(largestFetchedBatch, length);
+        return Array.from({ length }, (_, index) =>
+          syntheticOrder(skip + index + 1),
+        );
+      },
+    },
+    membership: {
+      findFirst: async () => ({ id: "membership-id", role: "OWNER" }),
+    },
+    warehouse: { findMany: async () => [{ id: "warehouse-id" }] },
+  };
+  let uploadedSize = 0;
+  const processor = new SalesOrderExportProcessor(prisma, {
+    putFile: async (_key, _path, size) => {
+      uploadedSize = size;
+    },
+  });
+
+  await processor.process({
+    data: { exportId: row.id, retrySequence: 0 },
+    attemptsMade: 0,
+  });
+
+  assert.deepEqual(countWhere, {
+    organizationId: "organization-id",
+    warehouseId: { in: ["warehouse-id"] },
+  });
+  assert.equal(largestFetchedBatch, 500);
+  assert.equal(batchWrites.length, 100);
+  assert.deepEqual(batchWrites.at(-1), {
+    rowCount: 50_000,
+    completedBatches: 100,
+  });
+  assert.equal(row.totalRecordCount, 50_000);
+  assert.equal(row.completedBatches, 100);
+  assert.equal(row.status, "COMPLETED");
+  assert.equal(uploadedSize > 0, true);
+});
+
+test("empty export stays at zero until its header-only CSV completes", async () => {
+  const row = {
+    id: "empty-export",
+    organizationId: "organization-id",
+    requestedByUserId: "owner-id",
+    retrySequence: 0,
+    status: "PENDING",
+    warehouseScope: ["warehouse-id"],
+    filters: {},
+    batchSize: 500,
+  };
+  let storedFileSize = 0;
+  const prisma = {
+    salesOrderExport: {
+      findUnique: async () => row,
+      updateMany: async ({ data }) => {
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    },
+    salesOrder: {
+      count: async () => 0,
+      findMany: async () => [],
+    },
+    membership: {
+      findFirst: async () => ({ id: "membership-id", role: "OWNER" }),
+    },
+    warehouse: { findMany: async () => [{ id: "warehouse-id" }] },
+  };
+  const processor = new SalesOrderExportProcessor(prisma, {
+    putFile: async (_key, _path, size) => {
+      storedFileSize = size;
+    },
+  });
+
+  await processor.process({
+    data: { exportId: row.id, retrySequence: 0 },
+    attemptsMade: 0,
+  });
+
+  assert.equal(row.totalRecordCount, 0);
+  assert.equal(row.rowCount, 0);
+  assert.equal(row.completedBatches, 0);
+  assert.equal(row.status, "COMPLETED");
+  assert.equal(row.progressStage, "COMPLETED");
+  assert.ok(storedFileSize > 0);
+});
+
+test("export status computes capped progress and elapsed time from persisted values", () => {
+  const service = new SalesOrderExportsService({}, {}, {});
+  const startedAt = new Date("2026-12-07T10:00:00.000Z");
+  const processing = service.serialize({
+    id: "progress-export",
+    status: "PROCESSING",
+    filters: {},
+    warehouseScope: ["warehouse-id"],
+    batchSize: 500,
+    rowCount: 501,
+    totalRecordCount: 500,
+    completedBatches: 2,
+    progressStage: "UPLOADING",
+    fileSizeBytes: null,
+    lastError: null,
+    requestedAt: startedAt,
+    startedAt,
+    completedAt: null,
+    expiresAt: null,
+  });
+  assert.equal(processing.processed_records, 501);
+  assert.equal(processing.total_record_count, 500);
+  assert.equal(processing.expected_batch_count, 1);
+  assert.equal(processing.completed_batch_count, 2);
+  assert.equal(processing.progress_percentage, 99);
+  assert.equal(processing.progress_stage, "UPLOADING");
+  assert.ok(processing.elapsed_ms >= 0);
+
+  const completed = service.serialize({
+    id: "changed-during-export",
+    status: "COMPLETED",
+    filters: {},
+    warehouseScope: ["warehouse-id"],
+    batchSize: 500,
+    rowCount: 499,
+    totalRecordCount: 500,
+    completedBatches: 1,
+    progressStage: "COMPLETED",
+    fileSizeBytes: 42n,
+    lastError: null,
+    requestedAt: startedAt,
+    startedAt,
+    completedAt: new Date(startedAt.getTime() + 2500),
+    expiresAt: null,
+  });
+  assert.equal(completed.progress_percentage, 100);
+  assert.equal(completed.record_count_changed, true);
+  assert.equal(completed.elapsed_ms, 2500);
+});
+
+test("retry resets persisted progress before the next worker attempt", async () => {
+  const original = process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED;
+  process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED = "true";
+  const startedAt = new Date("2026-12-07T10:00:00.000Z");
+  const row = {
+    id: "retry-export",
+    organizationId: "organization-id",
+    requestedByUserId: "owner-id",
+    retrySequence: 1,
+    status: "FAILED",
+    filters: {},
+    warehouseScope: ["warehouse-id"],
+    batchSize: 500,
+    rowCount: 1500,
+    totalRecordCount: 5000,
+    completedBatches: 3,
+    progressStage: "FAILED",
+    fileSizeBytes: 4000n,
+    objectKey: null,
+    lastError: "Export processing failed",
+    requestedAt: startedAt,
+    startedAt,
+    completedAt: startedAt,
+    expiresAt: null,
+  };
+  const prisma = {
+    salesOrderExport: {
+      findFirst: async () => row,
+      updateMany: async ({ data }) => {
+        const { retrySequence: nextRetry, ...rest } = data;
+        Object.assign(row, rest);
+        if (nextRetry?.increment) row.retrySequence += nextRetry.increment;
+        return { count: 1 };
+      },
+    },
+    membership: {
+      findFirst: async () => ({ id: "membership-id", role: "OWNER" }),
+    },
+    warehouse: { findMany: async () => [{ id: "warehouse-id" }] },
+  };
+  try {
+    const service = new SalesOrderExportsService(prisma, {}, {});
+    service.schemaAvailable = true;
+    const retried = await service.retry(
+      {
+        organizationId: "organization-id",
+        userId: "owner-id",
+        role: "OWNER",
+      },
+      row.id,
+    );
+    assert.equal(row.retrySequence, 2);
+    assert.equal(retried.status, "PENDING");
+    assert.equal(retried.progress_stage, "PREPARING");
+    assert.equal(retried.processed_records, 0);
+    assert.equal(retried.total_record_count, null);
+    assert.equal(retried.completed_batch_count, 0);
+    assert.equal(retried.progress_percentage, 0);
+    assert.equal(retried.started_at, null);
+    assert.equal(retried.completed_at, null);
+    assert.equal(retried.file_size_bytes, null);
+  } finally {
+    if (original === undefined)
+      delete process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED;
+    else process.env.PROJECT_DAWN_SALES_ORDER_EXPORT_ENABLED = original;
+  }
+});
+
+test("upload failure ends at FAILED and never reports 100 percent", async () => {
+  const row = {
+    id: "failed-export",
+    organizationId: "organization-id",
+    requestedByUserId: "owner-id",
+    retrySequence: 0,
+    status: "PENDING",
+    warehouseScope: ["warehouse-id"],
+    filters: {},
+    batchSize: 500,
+  };
+  const prisma = {
+    salesOrderExport: {
+      findUnique: async () => row,
+      updateMany: async ({ data }) => {
+        Object.assign(row, data);
+        return { count: 1 };
+      },
+    },
+    salesOrder: { count: async () => 0 },
+    membership: {
+      findFirst: async () => ({ id: "membership-id", role: "OWNER" }),
+    },
+    warehouse: { findMany: async () => [{ id: "warehouse-id" }] },
+  };
+  const processor = new SalesOrderExportProcessor(prisma, {
+    putFile: async () => {
+      throw new Error("private storage unavailable");
+    },
+  });
+
+  await assert.rejects(
+    processor.process({
+      data: { exportId: row.id, retrySequence: 0 },
+      attemptsMade: 2,
+    }),
+  );
+
+  assert.equal(row.status, "FAILED");
+  assert.equal(row.progressStage, "FAILED");
+  assert.equal(row.progressStage === "COMPLETED", false);
+  assert.ok(row.completedAt instanceof Date);
 });
 
 test("missing export migration keeps the API alive and returns a stable 503", async () => {

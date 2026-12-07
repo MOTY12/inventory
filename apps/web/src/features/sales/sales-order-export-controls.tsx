@@ -25,11 +25,26 @@ type ExportFilters = {
   from?: string;
   to?: string;
 };
-type ExportJob = {
+export type SalesOrderExportJob = {
   id: string;
   status: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "EXPIRED";
+  progress_stage:
+    | "PREPARING"
+    | "COUNTING"
+    | "EXPORTING"
+    | "FINALIZING"
+    | "UPLOADING"
+    | "COMPLETED"
+    | "FAILED";
   batch_size: number;
   row_count: number | null;
+  processed_records: number;
+  total_record_count: number | null;
+  expected_batch_count: number | null;
+  completed_batch_count: number;
+  progress_percentage: number;
+  elapsed_ms: number;
+  record_count_changed: boolean;
   file_size_bytes: string | null;
   last_error: string | null;
   requested_at: string;
@@ -37,7 +52,7 @@ type ExportJob = {
   completed_at: string | null;
   expires_at: string | null;
 };
-type ExportHistory = { data: ExportJob[]; total: number };
+type ExportHistory = { data: SalesOrderExportJob[]; total: number };
 
 function errorText(cause: unknown, fallback: string) {
   if (!(cause instanceof Error)) return fallback;
@@ -68,7 +83,38 @@ function displayFileSize(value: string | null) {
   return `${size.toFixed(1)} ${unit}`;
 }
 
-function ExportStatus({ status }: { status: ExportJob["status"] }) {
+function displayElapsed(value: number) {
+  const seconds = Math.floor(Math.max(0, value) / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainingSeconds = seconds % 60;
+  if (hours) return `${hours}h ${minutes}m ${remainingSeconds}s`;
+  if (minutes) return `${minutes}m ${remainingSeconds}s`;
+  return `${remainingSeconds}s`;
+}
+
+function progressStageMessage(job: SalesOrderExportJob) {
+  if (job.status === "FAILED") return "Export failed.";
+  if (job.status === "EXPIRED") return "This export has expired.";
+  switch (job.progress_stage) {
+    case "PREPARING":
+      return "Preparing export...";
+    case "COUNTING":
+      return "Counting sales orders...";
+    case "EXPORTING":
+      return "Exporting sales orders...";
+    case "FINALIZING":
+      return "Finalizing CSV file...";
+    case "UPLOADING":
+      return "Uploading CSV file...";
+    case "COMPLETED":
+      return "Export completed successfully.";
+    case "FAILED":
+      return "Export failed.";
+  }
+}
+
+function ExportStatus({ status }: { status: SalesOrderExportJob["status"] }) {
   return (
     <span className={`report-status ${status.toLowerCase()}`} role="status">
       {status.toLowerCase().replaceAll("_", " ")}
@@ -81,7 +127,7 @@ export function SalesOrderExportDialog({
   onQueued,
 }: {
   currentFilters: ExportFilters;
-  onQueued: () => void;
+  onQueued: (job: SalesOrderExportJob) => void;
 }) {
   const { organization, authenticatedRequest } = useSession();
   const [open, setOpen] = useState(false);
@@ -160,12 +206,15 @@ export function SalesOrderExportDialog({
     setSubmitting(true);
     setError("");
     try {
-      await authenticatedRequest<ExportJob>(exportsEndpoint, payload, "POST", {
-        "Idempotency-Key": idempotency.current.key,
-      });
+      const job = await authenticatedRequest<SalesOrderExportJob>(
+        exportsEndpoint,
+        payload,
+        "POST",
+        { "Idempotency-Key": idempotency.current.key },
+      );
       idempotency.current = null;
       setOpen(false);
-      onQueued();
+      onQueued(job);
     } catch (cause) {
       setError(errorText(cause, "Could not queue this sales-order export."));
     } finally {
@@ -327,14 +376,32 @@ export function SalesOrderExportDialog({
   );
 }
 
+function progressValue(job: SalesOrderExportJob) {
+  return job.status === "COMPLETED" || job.status === "EXPIRED"
+    ? 100
+    : Math.min(99, Math.max(0, job.progress_percentage));
+}
+
 export function SalesOrderExportHistory({
   refreshKey = 0,
+  focusedJobId,
+  focusedJob,
+  onSelectProgress,
+  onProgressUpdate,
+  onProgressRetry,
+  onCloseProgress,
 }: {
   refreshKey?: number;
+  focusedJobId: string | null;
+  focusedJob: SalesOrderExportJob | null;
+  onSelectProgress: (job: SalesOrderExportJob) => void;
+  onProgressUpdate: (job: SalesOrderExportJob) => void;
+  onProgressRetry: () => void;
+  onCloseProgress: () => void;
 }) {
   const { organization, authenticatedRequest, authenticatedDownload } =
     useSession();
-  const [jobs, setJobs] = useState<ExportJob[]>([]);
+  const [jobs, setJobs] = useState<SalesOrderExportJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retryingId, setRetryingId] = useState("");
@@ -384,28 +451,37 @@ export function SalesOrderExportHistory({
     const poll = async () => {
       const results = await Promise.allSettled(
         ids.map((id) =>
-          authenticatedRequest<ExportJob>(`${exportsEndpoint}/${id}`),
+          authenticatedRequest<SalesOrderExportJob>(`${exportsEndpoint}/${id}`),
         ),
       );
       if (cancelled) return;
-      const updates = new Map<string, ExportJob>();
-      for (const result of results)
-        if (result.status === "fulfilled")
+      const updates = new Map<string, SalesOrderExportJob>();
+      for (const result of results) {
+        if (result.status === "fulfilled") {
           updates.set(result.value.id, result.value);
+          if (result.value.id === focusedJobId) onProgressUpdate(result.value);
+        }
+      }
       if (updates.size)
         setJobs((current) => current.map((job) => updates.get(job.id) ?? job));
       if (results.some((result) => result.status === "rejected"))
         setError("Could not refresh one or more export statuses.");
     };
     void poll();
-    const timer = window.setInterval(() => void poll(), 3000);
+    const timer = window.setInterval(() => void poll(), 1000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeJobKey, authenticatedRequest, organization]);
+  }, [
+    activeJobKey,
+    authenticatedRequest,
+    focusedJobId,
+    onProgressUpdate,
+    organization,
+  ]);
 
-  async function download(job: ExportJob) {
+  async function download(job: SalesOrderExportJob) {
     try {
       const blob = await authenticatedDownload(
         `${exportsEndpoint}/${job.id}/download`,
@@ -421,7 +497,7 @@ export function SalesOrderExportHistory({
     }
   }
 
-  async function retry(job: ExportJob) {
+  async function retry(job: SalesOrderExportJob) {
     setRetryingId(job.id);
     setError("");
     try {
@@ -469,7 +545,6 @@ export function SalesOrderExportHistory({
       {jobs.length ? (
         <ul>
           {jobs.map((job) => {
-            const expired = job.status === "EXPIRED";
             const downloadable =
               job.status === "COMPLETED" && job.expires_at !== null;
             return (
@@ -495,25 +570,46 @@ export function SalesOrderExportHistory({
                   {job.status === "PENDING" || job.status === "PROCESSING" ? (
                     <>
                       <span className="sales-export-progress-copy">
-                        {job.status === "PENDING"
-                          ? "Waiting for a worker to start this export."
-                          : "Export is running. Status refreshes automatically."}
-                        {job.row_count !== null
-                          ? ` ${job.row_count.toLocaleString()} rows exported so far.`
-                          : ""}
+                        {progressStageMessage(job)}{" "}
+                        {job.processed_records.toLocaleString()}
+                        {job.total_record_count === null
+                          ? " orders processed so far."
+                          : ` of ${job.total_record_count.toLocaleString()} expected orders.`}
                       </span>
-                      <span
-                        aria-label="Export progress is indeterminate"
-                        className="sales-export-indeterminate"
+                      <div
+                        aria-label={`${progressValue(job).toFixed(1)} percent complete`}
+                        aria-valuemax={100}
+                        aria-valuemin={0}
+                        aria-valuenow={progressValue(job)}
+                        className="sales-export-progress-track sales-export-progress-track-compact"
                         role="progressbar"
                       >
-                        <span />
-                      </span>
+                        <span
+                          className="sales-export-progress-fill"
+                          style={{ width: `${progressValue(job)}%` }}
+                        />
+                      </div>
+                      <button
+                        className="catalog-text-button"
+                        onClick={() => onSelectProgress(job)}
+                        type="button"
+                      >
+                        View progress
+                      </button>
                     </>
                   ) : null}
                 </div>
-                <ExportStatus status={expired ? "EXPIRED" : job.status} />
+                <ExportStatus status={job.status} />
                 <div className="sales-export-history-actions">
+                  {job.status !== "PENDING" && job.status !== "PROCESSING" ? (
+                    <button
+                      className="catalog-text-button"
+                      onClick={() => onSelectProgress(job)}
+                      type="button"
+                    >
+                      View details
+                    </button>
+                  ) : null}
                   {downloadable ? (
                     <button
                       className="catalog-text-button"
@@ -539,6 +635,198 @@ export function SalesOrderExportHistory({
           })}
         </ul>
       ) : null}
+      <SalesOrderExportProgressDialog
+        job={focusedJob}
+        onClose={onCloseProgress}
+        onRetried={onProgressRetry}
+        onUpdated={onProgressUpdate}
+      />
     </section>
+  );
+}
+
+export function SalesOrderExportProgressDialog({
+  job,
+  onClose,
+  onUpdated,
+  onRetried,
+}: {
+  job: SalesOrderExportJob | null;
+  onClose: () => void;
+  onUpdated: (job: SalesOrderExportJob) => void;
+  onRetried: () => void;
+}) {
+  const { authenticatedRequest, authenticatedDownload } = useSession();
+  const [retrying, setRetrying] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const currentJob = job;
+  if (!currentJob) return null;
+  const exportId = currentJob.id;
+
+  const progress = progressValue(currentJob);
+  const active =
+    currentJob.status === "PENDING" || currentJob.status === "PROCESSING";
+  const completed = currentJob.status === "COMPLETED";
+
+  async function retry() {
+    setRetrying(true);
+    setActionError("");
+    try {
+      const next = await authenticatedRequest<SalesOrderExportJob>(
+        `${exportsEndpoint}/${exportId}/retry`,
+        {},
+        "POST",
+      );
+      onUpdated(next);
+      onRetried();
+    } catch (cause) {
+      setActionError(errorText(cause, "Could not retry this export."));
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  async function download() {
+    setActionError("");
+    try {
+      const blob = await authenticatedDownload(
+        `${exportsEndpoint}/${exportId}/download`,
+      );
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = `sales-orders-${exportId}.csv`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (cause) {
+      setActionError(errorText(cause, "Could not download this export."));
+    }
+  }
+
+  return (
+    <Drawer
+      open
+      title="Sales order export progress"
+      description="Progress is saved with this export and continues if you close this panel."
+      onClose={onClose}
+    >
+      <div className="sales-export-progress-dialog" aria-live="polite">
+        <div className="sales-export-progress-title-row">
+          <div>
+            <p className="eyebrow">EXPORT JOB</p>
+            <code>{currentJob.id}</code>
+          </div>
+          {completed ? (
+            <span className="sales-export-success-icon" aria-label="Success">
+              ✓
+            </span>
+          ) : null}
+        </div>
+        <ExportStatus status={currentJob.status} />
+        <p className="sales-export-stage-message">
+          {progressStageMessage(currentJob)}
+        </p>
+        <div
+          className={`sales-export-progress-track${completed ? " is-complete" : ""}${currentJob.status === "FAILED" ? " is-failed" : ""}`}
+          role="progressbar"
+          aria-label="Sales order export progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress}
+        >
+          <span
+            className="sales-export-progress-fill"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+        <div className="sales-export-progress-percent">
+          {progress.toFixed(1)}%
+        </div>
+        <dl className="sales-export-progress-stats">
+          <div>
+            <dt>Processed records</dt>
+            <dd>{currentJob.processed_records.toLocaleString()}</dd>
+          </div>
+          <div>
+            <dt>Expected records</dt>
+            <dd>
+              {currentJob.total_record_count === null
+                ? currentJob.progress_stage === "COUNTING"
+                  ? "Counting…"
+                  : "Not counted yet"
+                : currentJob.total_record_count.toLocaleString()}
+            </dd>
+          </div>
+          <div>
+            <dt>Completed batches</dt>
+            <dd>
+              {currentJob.completed_batch_count.toLocaleString()} /{" "}
+              {currentJob.expected_batch_count?.toLocaleString() ?? "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>Elapsed time</dt>
+            <dd>{displayElapsed(currentJob.elapsed_ms)}</dd>
+          </div>
+          {completed ? (
+            <div>
+              <dt>Generated file</dt>
+              <dd>{displayFileSize(currentJob.file_size_bytes)}</dd>
+            </div>
+          ) : null}
+        </dl>
+        {currentJob.processed_records > (currentJob.total_record_count ?? 0) &&
+        active ? (
+          <p className="sales-export-count-warning" role="status">
+            The order count changed during export. Progress remains below 100%
+            until the CSV is finalized.
+          </p>
+        ) : null}
+        {completed && currentJob.record_count_changed ? (
+          <p className="sales-export-count-warning" role="status">
+            The order set changed during export. The initial count was{" "}
+            {currentJob.total_record_count?.toLocaleString()} and the CSV
+            contains {currentJob.processed_records.toLocaleString()} records.
+          </p>
+        ) : null}
+        {currentJob.status === "FAILED" && currentJob.last_error ? (
+          <p className="report-export-feedback error" role="alert">
+            {currentJob.last_error}
+          </p>
+        ) : null}
+        {actionError ? (
+          <p className="report-export-feedback error" role="alert">
+            {actionError}
+          </p>
+        ) : null}
+        {currentJob.status === "EXPIRED" ? (
+          <p className="report-export-feedback" role="status">
+            This private file is no longer available. Start a new export to
+            generate another copy.
+          </p>
+        ) : null}
+        <div className="ui-drawer-actions">
+          {completed ? (
+            <button
+              className="button button-primary"
+              onClick={() => void download()}
+              type="button"
+            >
+              Download CSV
+            </button>
+          ) : null}
+          {currentJob.status === "FAILED" ? (
+            <button
+              className="button button-primary"
+              disabled={retrying}
+              onClick={() => void retry()}
+              type="button"
+            >
+              {retrying ? "Retrying…" : "Retry export"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </Drawer>
   );
 }

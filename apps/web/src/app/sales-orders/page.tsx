@@ -12,6 +12,7 @@ import { StatusBadge } from "../../components/ui/status-badge";
 import {
   SalesOrderExportDialog,
   SalesOrderExportHistory,
+  type SalesOrderExportJob,
 } from "../../features/sales/sales-order-export-controls";
 
 type Row = {
@@ -44,6 +45,8 @@ export default function SalesOrdersPage() {
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
   const [exportsRefreshKey, setExportsRefreshKey] = useState(0);
+  const [focusedExport, setFocusedExport] =
+    useState<SalesOrderExportJob | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     if (!organization) return;
@@ -76,6 +79,14 @@ export default function SalesOrdersPage() {
   }, [load]);
   const canWrite = ["OWNER", "ADMIN", "MANAGER", "SALES"].includes(
     organization?.role ?? "",
+  );
+  const updateFocusedExport = useCallback((job: SalesOrderExportJob) => {
+    setFocusedExport(job);
+  }, []);
+  const closeFocusedExport = useCallback(() => setFocusedExport(null), []);
+  const refreshExports = useCallback(
+    () => setExportsRefreshKey((current) => current + 1),
+    [],
   );
   const columns: DataTableColumn<Row>[] = [
     {
@@ -134,7 +145,10 @@ export default function SalesOrdersPage() {
             <SalesOrderExportDialog
               key={organization?.id ?? "no-organization"}
               currentFilters={{ q: query.trim(), status }}
-              onQueued={() => setExportsRefreshKey((current) => current + 1)}
+              onQueued={(job) => {
+                setFocusedExport(job);
+                refreshExports();
+              }}
             />
             {canWrite ? (
               <Link className="button button-primary" href="/sales-orders/new">
@@ -226,7 +240,16 @@ export default function SalesOrdersPage() {
           </div>
         </nav>
       </section>
-      <SalesOrderExportHistory refreshKey={exportsRefreshKey} />
+      <SalesOrderExportHistory
+        key={organization?.id ?? "no-organization"}
+        refreshKey={exportsRefreshKey}
+        focusedJobId={focusedExport?.id ?? null}
+        focusedJob={focusedExport}
+        onSelectProgress={updateFocusedExport}
+        onProgressUpdate={updateFocusedExport}
+        onProgressRetry={refreshExports}
+        onCloseProgress={closeFocusedExport}
+      />
     </main>
   );
 }

@@ -4,7 +4,7 @@
 
 This guide prepares a local-only synthetic workflow for investigating large sales-order exports. The export uses the existing `SalesOrder` model and does not modify inventory balances, stock movements, invoices, or customer organizations. The baseline deliberately uses deterministic `createdAt DESC, id DESC` ordering with OFFSET/LIMIT so the later investigation can examine behavior under concurrent writes. It does not implement keyset pagination or an export-wide database snapshot.
 
-**Preparation verification status:** the additive migration was applied successfully through the repository Prisma configuration to the isolated `inventory_project_dawn` and local development `inventory_dev` databases. Read-only status showed 23/23 migrations in each. `CREATE INDEX CONCURRENTLY` succeeded via `migrate deploy`; the index is `sales_orders_organization_id_created_at_id_export_idx`. No 50,000-order seed, CSV export, or benchmark has run. The seeder requires the explicit `--confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY` argument and refuses non-local hosts or any database other than `inventory_project_dawn`.
+**Preparation verification status:** the existing Project Dawn migration was applied successfully through the repository Prisma configuration to the isolated `inventory_project_dawn` and local development `inventory_dev` databases. The last verified status showed 23/23 migrations in each. `CREATE INDEX CONCURRENTLY` succeeded via `migrate deploy`; the index is `sales_orders_organization_id_created_at_id_export_idx`. The later progress migration `20261207120000_sales_order_export_progress` is additive and has been created but was not applied in this session: PostgreSQL at localhost:5433 was unavailable. Check migration status before applying it. No 50,000-order seed, real CSV export, or benchmark has run. The seeder requires the explicit `--confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY` argument and refuses non-local hosts or any database other than `inventory_project_dawn`.
 
 ## Architecture
 
@@ -17,6 +17,14 @@ This guide prepares a local-only synthetic workflow for investigating large sale
 - Existing inventory/reporting export code remains a separate workflow. The new job table uses the shared export status enum and existing CSV serializer/storage conventions.
 
 The export's OFFSET pages are separate queries. Sorting is deterministic for an unchanged set, but the job does not promise a common PostgreSQL snapshot. Inserts, edits, and deletes concurrent with the export are intentionally left as an investigation scenario.
+
+## Persisted export progress
+
+The additive migration `20261207120000_sales_order_export_progress` adds the initial `total_record_count`, `completed_batches`, and `progress_stage` fields to each job. Existing `row_count` is the number of CSV rows written and is updated only after a full batch has been consumed by the file stream. `expected_batch_count` is derived from the counted total and saved `batch_size`; it is not a separate database counter. The API also returns `processed_records`, `progress_percentage`, `elapsed_ms`, and `record_count_changed`, alongside the existing status and timestamps.
+
+The processor counts with the same organization, saved accessible-warehouse set, and normalized filters used by its `findMany` pages. Progress is the actual persisted `row_count / total_record_count`, capped below 100 while status is not `COMPLETED`; the API returns 100 only after private storage upload succeeds and the job status is persisted as `COMPLETED`. An empty dataset remains at 0% until its header-only CSV is uploaded and completed, then reaches 100% with zero data batches. Each completed batch adds one progress database write. The count is an initial observation, not a snapshot: if the final CSV row count differs, the response reports `record_count_changed` and the UI explains expected versus exported rows. OFFSET/LIMIT can still duplicate or omit records under concurrent mutations without changing the final count; this feature does not claim completeness or snapshot consistency.
+
+The status endpoint's progress fields are persisted/derived from the export row, so history can resume polling after a browser refresh. Poll active status once per second. Retry increments the retry generation and resets processed/expected/batch/timestamp/file progress before the next attempt; a failed final attempt retains its completed-batch progress and never reports 100%.
 
 ## Synthetic finance CSV contract, version 1
 

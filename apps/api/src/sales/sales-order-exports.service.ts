@@ -11,7 +11,10 @@ import {
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { Queue, Worker } from "bullmq";
-import { ReportExportStatus } from "../generated/prisma/enums";
+import {
+  ReportExportStatus,
+  SalesOrderExportStage,
+} from "../generated/prisma/enums";
 import { PrismaService } from "../database/prisma.service";
 import { roleHasCapability } from "../organizations/access-policy";
 import type { OrganizationContext } from "../organizations/organization-context.guard";
@@ -350,6 +353,15 @@ export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
       },
       data: {
         status: ReportExportStatus.PENDING,
+        progressStage: SalesOrderExportStage.PREPARING,
+        startedAt: null,
+        completedAt: null,
+        rowCount: 0,
+        totalRecordCount: null,
+        completedBatches: 0,
+        fileSizeBytes: null,
+        objectKey: null,
+        expiresAt: null,
         retrySequence: { increment: 1 },
         attemptCount: 0,
         lastError: null,
@@ -537,6 +549,9 @@ export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
     warehouseScope: unknown;
     batchSize: number;
     rowCount: number | null;
+    totalRecordCount: number | null;
+    completedBatches: number;
+    progressStage: SalesOrderExportStage;
     fileSizeBytes: bigint | null;
     lastError: string | null;
     requestedAt: Date;
@@ -544,6 +559,19 @@ export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
     completedAt: Date | null;
     expiresAt: Date | null;
   }) {
+    const processedRecords = row.rowCount ?? 0;
+    const totalRecords = row.totalRecordCount;
+    const progressPercentage =
+      row.status === ReportExportStatus.COMPLETED ||
+      row.status === ReportExportStatus.EXPIRED
+        ? 100
+        : totalRecords && totalRecords > 0
+          ? Math.min(99, (processedRecords / totalRecords) * 100)
+          : 0;
+    const endedAt = row.completedAt ?? new Date();
+    const elapsedMs = row.startedAt
+      ? Math.max(0, endedAt.getTime() - row.startedAt.getTime())
+      : 0;
     return {
       id: row.id,
       status: row.status,
@@ -551,6 +579,19 @@ export class SalesOrderExportsService implements OnModuleInit, OnModuleDestroy {
       warehouse_scope: this.readScope(row.warehouseScope),
       batch_size: row.batchSize,
       row_count: row.rowCount,
+      processed_records: processedRecords,
+      total_record_count: totalRecords,
+      expected_batch_count:
+        totalRecords === null ? null : Math.ceil(totalRecords / row.batchSize),
+      completed_batch_count: row.completedBatches,
+      progress_percentage: progressPercentage,
+      progress_stage: row.progressStage,
+      elapsed_ms: elapsedMs,
+      record_count_changed:
+        (row.status === ReportExportStatus.COMPLETED ||
+          row.status === ReportExportStatus.EXPIRED) &&
+        totalRecords !== null &&
+        processedRecords !== totalRecords,
       file_size_bytes: row.fileSizeBytes?.toString() ?? null,
       last_error: row.lastError,
       requested_at: row.requestedAt.toISOString(),
