@@ -1,6 +1,26 @@
 # Next session — Project Dawn synthetic export execution
 
-Updated: 2026-12-06 (Africa/Lagos)
+Updated: 2026-12-07 (Africa/Lagos)
+
+## Latest checkpoint — Project Dawn PCS precision comparison (2026-12-07)
+
+- Current `develop` HEAD is `c71a0a6` (`origin/develop`). This fix and tests are uncommitted; no commit, push, migration, seed or reset. Initial worktree was clean.
+- Fixed `assertRecord`'s type bug: JavaScript integers have `.toFixed()`, so precision `0` became string `"0.0000"` and falsely mismatched expected number `0`. Prisma schema says Unit.precision is Int/SmallInt. Decimal canonicalization is now opt-in for the product price field only; ordinary strings, booleans and integers require exact type/value.
+- If PCS truly conflicts, the generator reuses or creates `PD-PCS` (`Project Dawn Pieces`) and a distinct `PD-SAFE-SKU-*` product series; it never updates PCS or prior products. This selection is stable across retries.
+- Read-only SQL against configured `inventory_dev` and isolated `inventory_project_dawn` found no synthetic organization or PCS/PD-PCS unit in either. The reported row could not be inspected in this environment. No records were changed. Generator DB safety still only allows the dedicated `inventory_project_dawn`; it intentionally rejects `inventory_dev`.
+- Checks: `npm run project-dawn:test` **9/9**; API build passed; generator `node --check` passed; `npm run lint -- --no-cache` passed; targeted Prettier check passed. No actual seed or 50,000-row count verification.
+
+### Exact next actions
+
+1. Register/verify a local owner in `inventory_project_dawn` (the generator cannot use `inventory_dev` under its existing safety guard).
+2. Confirm `PROJECT_DAWN_DATABASE_URL` targets local `inventory_project_dawn`, then run:
+
+   ```sh
+   DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public PROJECT_DAWN_OWNER_EMAIL='<verified-owner-email>' npm run project-dawn:seed -- --confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY
+   DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public npm run project-dawn:verify
+   ```
+
+3. Record actual seed result and exact order/line counts; do not claim the 50,000-record dataset complete until verify succeeds.
 
 ## Latest checkpoint — Project Dawn preparation hardening (2026-12-06)
 

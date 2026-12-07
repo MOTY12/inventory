@@ -6,7 +6,9 @@ import {
   PROJECT_DAWN_ORDER_COUNT,
   PROJECT_DAWN_ORG_NAME,
   PROJECT_DAWN_ORG_SLUG,
+  assertSyntheticMasterRecord,
   insertOrResumeSyntheticBatch,
+  resolveSyntheticUnit,
   resetSyntheticOrganization,
 } from "./project-dawn-seed-data.mjs";
 
@@ -76,26 +78,6 @@ function moneyFromCents(value) {
   return `${cents.slice(0, -2)}.${cents.slice(-2).padStart(2, "0")}00`;
 }
 
-function assertRecord(actual, expected, label) {
-  for (const [field, value] of Object.entries(expected)) {
-    const actualValue = actual[field];
-    const actualText =
-      typeof actualValue?.toFixed === "function"
-        ? actualValue.toFixed(4)
-        : actualValue;
-    const normalize = (text) =>
-      typeof text === "string" && text.includes(".")
-        ? text.replace(/0+$/, "").replace(/\.$/, "")
-        : text;
-    const normalizedActual = normalize(actualText);
-    const normalizedExpected = normalize(value);
-    if (normalizedActual !== normalizedExpected)
-      throw new Error(
-        `Synthetic master data mismatch at ${label}.${field}; refusing to overwrite existing data`,
-      );
-  }
-}
-
 async function ensureMasterData(prisma, owner) {
   return prisma.$transaction(
     async (tx) => {
@@ -161,7 +143,7 @@ async function ensureMasterData(prisma, owner) {
           create: { organizationId: org.id, name: branchName },
           update: {},
         });
-        assertRecord(branch, { status: "ACTIVE" }, branchName);
+        assertSyntheticMasterRecord(branch, { status: "ACTIVE" }, branchName);
         branches.push(branch);
       }
 
@@ -183,7 +165,7 @@ async function ensureMasterData(prisma, owner) {
           },
           update: {},
         });
-        assertRecord(
+        assertSyntheticMasterRecord(
           warehouse,
           {
             branchId: branch.id,
@@ -195,21 +177,11 @@ async function ensureMasterData(prisma, owner) {
         warehouses.push(warehouse);
       }
 
-      const unit = await tx.unit.upsert({
-        where: { organizationId_code: { organizationId: org.id, code: "PCS" } },
-        create: {
-          organizationId: org.id,
-          code: "PCS",
-          name: "Pieces",
-          precision: 0,
-        },
-        update: {},
-      });
-      assertRecord(
-        unit,
-        { name: "Pieces", precision: 0, status: "ACTIVE" },
-        "PCS",
-      );
+      const { unit, skuPrefix } = await resolveSyntheticUnit(tx, org.id);
+      if (skuPrefix === "PD-SAFE-SKU")
+        process.stderr.write(
+          "Existing PCS conflicts with the Project Dawn unit contract; using dedicated PD-PCS and PD-SAFE-SKU synthetic records without modifying PCS.\n",
+        );
       const category = await tx.category.upsert({
         where: {
           organizationId_name: {
@@ -220,12 +192,16 @@ async function ensureMasterData(prisma, owner) {
         create: { organizationId: org.id, name: "Synthetic Goods" },
         update: {},
       });
-      assertRecord(category, { status: "ACTIVE" }, "Synthetic Goods");
+      assertSyntheticMasterRecord(
+        category,
+        { status: "ACTIVE" },
+        "Synthetic Goods",
+      );
 
       const products = [];
       for (let index = 0; index < PRODUCT_NAMES.length; index += 1) {
         const name = PRODUCT_NAMES[index];
-        const sku = `PD-SKU-${String(index + 1).padStart(3, "0")}`;
+        const sku = `${skuPrefix}-${String(index + 1).padStart(3, "0")}`;
         const product = await tx.product.upsert({
           where: {
             organizationId_skuNormalized: {
@@ -247,7 +223,7 @@ async function ensureMasterData(prisma, owner) {
           },
           update: {},
         });
-        assertRecord(
+        assertSyntheticMasterRecord(
           product,
           {
             name,
@@ -261,6 +237,7 @@ async function ensureMasterData(prisma, owner) {
             status: "ACTIVE",
           },
           sku,
+          ["defaultSalePrice"],
         );
         products.push(product);
       }
@@ -285,7 +262,7 @@ async function ensureMasterData(prisma, owner) {
                 type: "BUSINESS",
               },
             });
-        assertRecord(
+        assertSyntheticMasterRecord(
           customer,
           { name, nameNormalized, type: "BUSINESS", status: "ACTIVE" },
           name,

@@ -659,3 +659,12 @@
 - Updated `docs/operations/sales-order-export-investigation-setup.md` to match the implementation, including current owner membership behavior, safe seed/resume/reset semantics, queue namespace, timing boundary and local database commands.
 - Focused sales export tests: **10/10**. Project Dawn seed/reset preparation tests: **6/6**. API build, typecheck, lint, and format check passed. Seed command without the required confirmation refused before database access. No real seed/reset/export, duplicate check, snapshot verification or p95 measurement was performed.
 - No roadmap item completed; total remains **30/47**. Keyset pagination, export-wide snapshot consistency, automated duplicate detection and final p95 benchmark remain deferred as requested. Next actions are in `docs/progress/next-session.md`.
+
+# 2026-12-07 — Project Dawn synthetic unit comparison fix
+
+- Resumed from `develop` HEAD `c71a0a6` (`origin/develop`) with a clean initial worktree. Changes are uncommitted; no commit/push.
+- Traced the `PCS.precision` error to `assertRecord` calling `.toFixed(4)` on any value exposing that method. JavaScript `number` has `.toFixed()`, so Prisma integer precision `0` was formatted as string `"0.0000"` and falsely compared against numeric `0`. Prisma schema confirms Unit.precision is Int/SmallInt. Decimal comparison is now explicit for `Product.defaultSalePrice`; other fields use exact type/value matching.
+- Added safe real-conflict fallback: reuses or creates `PD-PCS` and `PD-SAFE-SKU-*` synthetic products, preserving any existing PCS/product records. Reruns select the same namespace and retain order-batch resume validation.
+- Read-only queries against configured `inventory_dev` and isolated `inventory_project_dawn` found no `project-dawn-synthetic` organization or PCS/PD-PCS row. The user's exact row could not be inspected. No DB writes/migration/seed/reset were made. The generator continues to reject `inventory_dev` by design and only permits the dedicated local `inventory_project_dawn` target.
+- Checks: preparation suite **9/9**, API build, generator syntax check, lint and targeted formatting passed. No complete 50,000-order seed was run.
+- Exact retry steps are in `docs/progress/next-session.md`; first register/verify the owner against the dedicated database, seed with its explicit confirmation flag, then verify counts.

@@ -3,8 +3,10 @@ import test from "node:test";
 import {
   PROJECT_DAWN_ORG_NAME,
   PROJECT_DAWN_ORG_SLUG,
+  assertSyntheticMasterRecord,
   acquireProjectDawnLock,
   insertOrResumeSyntheticBatch,
+  resolveSyntheticUnit,
   resetSyntheticOrganization,
   validateSyntheticOrderBatch,
 } from "./project-dawn-seed-data.mjs";
@@ -55,6 +57,81 @@ test("resumed synthetic batches accept matching rows and expected cancellations"
         [line],
       ),
     /mismatch/,
+  );
+});
+
+test("master record comparison treats Prisma integer fields as integers", () => {
+  assert.doesNotThrow(() =>
+    assertSyntheticMasterRecord({ precision: 0 }, { precision: 0 }, "PCS"),
+  );
+  assert.throws(
+    () =>
+      assertSyntheticMasterRecord({ precision: 2 }, { precision: 0 }, "PCS"),
+    /PCS\.precision/,
+  );
+});
+
+test("master record comparison normalizes only explicitly decimal fields", () => {
+  assert.doesNotThrow(() =>
+    assertSyntheticMasterRecord(
+      { defaultSalePrice: { toString: () => "1000.0000" } },
+      { defaultSalePrice: "1000" },
+      "PD-SKU-001",
+      ["defaultSalePrice"],
+    ),
+  );
+  assert.throws(
+    () =>
+      assertSyntheticMasterRecord(
+        { name: "01" },
+        { name: "1" },
+        "synthetic customer",
+      ),
+    /synthetic customer\.name/,
+  );
+});
+
+test("conflicting PCS precision selects a separate synthetic unit without updating PCS", async () => {
+  const calls = [];
+  const units = {
+    PCS: {
+      code: "PCS",
+      name: "Pieces",
+      precision: 2,
+      status: "ACTIVE",
+    },
+    "PD-PCS": {
+      code: "PD-PCS",
+      name: "Project Dawn Pieces",
+      precision: 0,
+      status: "ACTIVE",
+    },
+  };
+  const tx = {
+    unit: {
+      upsert: async ({ where, create, update }) => {
+        const code = where.organizationId_code.code;
+        calls.push({ code, create, update });
+        return units[code] ?? { ...create, status: "ACTIVE" };
+      },
+    },
+  };
+  const result = await resolveSyntheticUnit(tx, "org-id");
+  assert.equal(result.unit.code, "PD-PCS");
+  assert.equal(result.skuPrefix, "PD-SAFE-SKU");
+  assert.deepEqual(units.PCS, {
+    code: "PCS",
+    name: "Pieces",
+    precision: 2,
+    status: "ACTIVE",
+  });
+  assert.deepEqual(
+    calls.map((call) => call.code),
+    ["PCS", "PD-PCS"],
+  );
+  assert.deepEqual(
+    calls.map((call) => call.update),
+    [{}, {}],
   );
 });
 

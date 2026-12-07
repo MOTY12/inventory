@@ -6,6 +6,90 @@ export const PROJECT_DAWN_ORG_SLUG = "project-dawn-synthetic";
 export const PROJECT_DAWN_ORG_NAME = "Project Dawn Synthetic";
 export const PROJECT_DAWN_ORDER_COUNT = 50_000;
 
+function canonicalDecimal(value) {
+  let text;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    text = String(value);
+  } else if (typeof value === "string") text = value;
+  else if (value && typeof value.toString === "function")
+    text = value.toString();
+  else return null;
+
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) return null;
+  const integer = match[2].replace(/^0+(?=\d)/, "");
+  const fraction = (match[3] ?? "").replace(/0+$/, "");
+  const isZero = integer === "0" && fraction === "";
+  const sign = !isZero && match[1] === "-" ? "-" : "";
+  return `${sign}${integer}${fraction ? `.${fraction}` : ""}`;
+}
+
+export function assertSyntheticMasterRecord(
+  actual,
+  expected,
+  label,
+  decimalFields = [],
+) {
+  for (const [field, expectedValue] of Object.entries(expected)) {
+    const actualValue = actual[field];
+    let matches;
+    if (decimalFields.includes(field)) {
+      const actualDecimal = canonicalDecimal(actualValue);
+      const expectedDecimal = canonicalDecimal(expectedValue);
+      matches =
+        actualDecimal !== null &&
+        expectedDecimal !== null &&
+        actualDecimal === expectedDecimal;
+    } else {
+      matches =
+        typeof actualValue === typeof expectedValue &&
+        actualValue === expectedValue;
+    }
+    if (!matches)
+      throw new Error(
+        `Synthetic master data mismatch at ${label}.${field}; refusing to overwrite existing data`,
+      );
+  }
+}
+
+export async function resolveSyntheticUnit(tx, organizationId) {
+  const pieces = await tx.unit.upsert({
+    where: { organizationId_code: { organizationId, code: "PCS" } },
+    create: { organizationId, code: "PCS", name: "Pieces", precision: 0 },
+    update: {},
+  });
+  try {
+    assertSyntheticMasterRecord(
+      pieces,
+      { name: "Pieces", precision: 0, status: "ACTIVE" },
+      "PCS",
+    );
+    return { unit: pieces, skuPrefix: "PD-SKU" };
+  } catch {
+    const dedicated = await tx.unit.upsert({
+      where: { organizationId_code: { organizationId, code: "PD-PCS" } },
+      create: {
+        organizationId,
+        code: "PD-PCS",
+        name: "Project Dawn Pieces",
+        precision: 0,
+      },
+      update: {},
+    });
+    assertSyntheticMasterRecord(
+      dedicated,
+      {
+        name: "Project Dawn Pieces",
+        precision: 0,
+        status: "ACTIVE",
+      },
+      "PD-PCS",
+    );
+    return { unit: dedicated, skuPrefix: "PD-SAFE-SKU" };
+  }
+}
+
 export async function acquireProjectDawnLock(databaseUrl, Client = PgClient) {
   const url = new URL(databaseUrl);
   url.searchParams.delete("schema");

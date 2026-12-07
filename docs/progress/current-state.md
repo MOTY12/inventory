@@ -1,6 +1,21 @@
 # Current state
 
-**Updated:** 2026-12-06 (Africa/Lagos)
+**Updated:** 2026-12-07 (Africa/Lagos)
+
+## Latest checkpoint — Project Dawn PCS precision comparison (2026-12-07)
+
+- Started on `develop` at HEAD `c71a0a6` (`origin/develop`); worktree was clean before this fix. Source, regression tests, and these progress notes are uncommitted. No commit or push.
+- Root cause in `assertRecord`: JavaScript integer values expose `.toFixed()`. The validator formatted Prisma `Unit.precision` integer `0` as the string `"0.0000"`, then compared it to expected numeric `0`, falsely reporting a conflict. Prisma schema confirms `Unit.precision` is `Int @db.SmallInt`; it is not a decimal field. The product `defaultSalePrice` is a Prisma Decimal and now uses explicit decimal canonicalization. Other string/boolean/integer values compare with exact type and value.
+- Added safe fallback for a genuine PCS master-data conflict: use the reserved `PD-PCS` / `Project Dawn Pieces` unit and `PD-SAFE-SKU-*` products, validating existing records before reuse. Existing PCS and products are never updated. Recovery deterministically selects the same unit/SKU namespace on each rerun; existing batches still validate and resume.
+- Read-only local PostgreSQL inspection ran against `inventory_dev` and `inventory_project_dawn`. Neither database currently contains the `project-dawn-synthetic` organization or a PCS/PD-PCS unit, so the exact row from the reported mismatch could not be inspected or reproduced here. No database writes, migrations, seed, or reset occurred. The script's local-database allowlist remains restricted to `inventory_project_dawn`; `inventory_dev` is intentionally refused by the generator safety guard.
+- Verification: Project Dawn preparation tests **9/9**; API production build passed; generator `node --check` passed; lint passed; targeted Prettier check passed. A full 50,000-row seed was not run; exact counts remain unverified.
+- Roadmap remains **30/47**. No pagination/snapshot implementation or task-status change.
+
+### Exact next steps
+
+1. Register and verify the synthetic owner in the dedicated `inventory_project_dawn` database. Do not point the generator at `inventory_dev`; its local database allowlist intentionally rejects that target.
+2. Set `PROJECT_DAWN_DATABASE_URL` to the local dedicated DB URL. Run the seed with `DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public PROJECT_DAWN_OWNER_EMAIL='<verified-owner-email>' npm run project-dawn:seed -- --confirm-synthetic-seed=PROJECT_DAWN_LOCAL_ONLY`.
+3. Verify using `DATABASE_URL="$PROJECT_DAWN_DATABASE_URL" DATABASE_SCHEMA=public npm run project-dawn:verify`. The 50,000 order/line count has not yet been observed.
 
 ## Latest checkpoint — Project Dawn export preparation hardening (2026-12-06)
 
