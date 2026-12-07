@@ -2,6 +2,22 @@
 
 **Updated:** 2026-12-07 (Africa/Lagos)
 
+## Latest checkpoint — sales-order CSV export UI (2026-12-07)
+
+- Added a sales-orders page export dialog and history panel, using the existing authenticated sales-order export endpoints and background worker. Dialog supports all orders or current search/status plus date range, customer, and accessible warehouse filters. Requests use a UUID idempotency key; export history polls in-progress jobs, displays indeterminate progress/row count/file size/status, and provides authenticated download and failed-job retry actions. Bare Unauthorized errors now direct users to sign in again or verify organization access.
+- Reused existing export APIs, OFFSET/LIMIT processor, 500-row batch setting, CSV serializer, and private storage. No API/database schema changes, migration, export request, sales-order create, database write, commit, or push occurred. Keyset pagination, export-wide snapshot consistency, final duplicate/missing detection, and p95 measurement remain deferred.
+- Browser inspection on `http://localhost:3000/sales-orders` confirmed the page, Export CSV action, and all dialog controls render. The existing browser session identifies the synthetic owner, but sales-order list, customer/warehouse option, and export-history requests displayed `Unauthorized`; no authenticated export or download was attempted. A fresh API startup against current ignored `.env` failed because `inventory_project_dawn` at localhost:5433 was unavailable; `pg_isready` had no response on ports 5433 or 5432, and Redis logged a connection error. Docker CLI socket access was denied, and `open -a Docker` could not locate the app. The API was stopped after this read-only startup attempt. No database rows were inspected or changed.
+- Verification: `npm test` **80 passed, 0 failed, 7 skipped** (opt-in PostgreSQL/Redis integration cases); `npm run typecheck`, `npm run lint -- --no-cache`, `npm run format:check`, and `npm run build` all passed (Next.js generated 31 pages/routes). API export tests passed within the suite. No live DB sales-order creation, Redis job processing, S3 upload, CSV download, tenant-denial browser case, or migration was verified.
+- Roadmap remains **30/47**; this Project Dawn UI work is not a roadmap task. Changes are uncommitted and limited to the sales-order page, export controls, CSS, and these progress documents. Generated Next/TypeScript files were restored to HEAD; `git diff --check` passed and final status was inspected.
+
+### Exact next steps
+
+1. Start/recover Docker Desktop or PostgreSQL access, then restore PostgreSQL availability at configured localhost:5433 for `inventory_project_dawn`. Run read-only migration status. Do not reset or seed. Start the API and verify `/api/v1/health/ready` before proceeding.
+2. Restore Redis at `REDIS_HOST`/`REDIS_PORT` and check local S3-compatible storage (`S3_ENDPOINT`, `S3_BUCKET`, access credentials). Keep database target isolated as `inventory_project_dawn`.
+3. Refresh/re-authenticate the browser as an active synthetic-organization user; confirm current-org sales order, customer, and warehouse requests work before creating an export.
+4. With only permitted synthetic data, create an export using both all-order and filtered selections; poll through completion, download CSV, verify the exact 13 headers, row count, batch size 500, and organization/warehouse denial. Record real results; do not claim p95 or snapshot consistency.
+5. If defects appear, add focused regression coverage and rerun typecheck, lint, format, tests, and production build. Keep the completed roadmap count unchanged.
+
 ## Latest checkpoint — Project Dawn PCS precision comparison (2026-12-07)
 
 - Started on `develop` at HEAD `c71a0a6` (`origin/develop`); worktree was clean before this fix. Source, regression tests, and these progress notes are uncommitted. No commit or push.

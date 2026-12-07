@@ -2,6 +2,24 @@
 
 Updated: 2026-12-07 (Africa/Lagos)
 
+## Latest checkpoint — sales-order CSV export UI (2026-12-07)
+
+- Implemented and wired the Sales Orders page **Export CSV** dialog and organization-scoped export history. Controls: export all/current filters, order number, status, date range, customer, warehouse. Each distinct payload gets a UUID `Idempotency-Key`; duplicate in-flight submits are blocked. History polls active job detail endpoints, reports PENDING/PROCESSING/COMPLETED/FAILED/EXPIRED, indeterminate progress, exported rows and size, and supports authenticated download/retry. Unauthorized errors provide a sign-in/organization-access hint.
+- Reused existing controller/service/processor/CSV/storage. Backend baseline remains OFFSET/LIMIT; batch size configured at 500. No backend code/schema, migration, database rows, or roadmap statuses changed. No commit/push.
+- UI checked in Chrome at `http://localhost:3000/sales-orders`: export button and drawer/filter controls render. Existing session showed synthetic owner but sales-order list/filter lookup/export-history displayed `Unauthorized`, so no export was submitted. A fresh `npm run dev:api` attempt compiled, mapped routes, then exited with `DATABASE_UNAVAILABLE`; `pg_isready` found no server at localhost ports 5433 or 5432. Redis also logged connection failure. Docker is installed as an app directory, but CLI daemon socket access was denied and `open -a Docker` could not locate the app. The API was stopped after the failed startup. Do not treat UI rendering as authenticated workflow acceptance.
+- Current `.env` (read without printing secrets) targets `inventory_project_dawn` at localhost:5433, enables Project Dawn, worker, and batch size 500; S3 settings are present and Redis uses host/port config (not `REDIS_URL`). No DB writes, migration, seed, or reset were performed. PostgreSQL, Redis, S3, and worker availability were not verified; PostgreSQL/Redis are currently unavailable from this environment.
+- Checks: `npm test` **80 pass, 0 fail, 7 skipped** (opt-in PostgreSQL/Redis integrations); typecheck, lint, format check, and root production build passed (31 Next routes). Build/test generated changes in `apps/web/next-env.d.ts` and `apps/web/tsconfig.tsbuildinfo`; both were restored to their original tracked content. `git diff --check` passed; final status includes only intended UI/CSS/progress files and the new export-controls component.
+- API unit coverage in the test suite confirms CSV contract, 500-row OFFSET batches, warehouse scope, streaming/storage adapter, feature gating, cleanup handling, namespace, and authorization-before-pagination. Live DB creation, authenticated export API, Redis/BullMQ processing, S3 object upload/download, row correctness, and tenant-denial browser checks remain unverified.
+- Roadmap is unchanged at **30/47**. Investigation exclusions remain: keyset pagination, export-wide snapshot consistency, automated final duplicate/missing checks, and p95 benchmark.
+
+### Exact next steps
+
+1. Start/recover Docker Desktop or PostgreSQL access, then restore PostgreSQL on localhost:5433 for `inventory_project_dawn`; confirm `pg_isready`, read-only Prisma migration status, and API readiness. Do not reset or seed the DB.
+2. Restore Redis at `REDIS_HOST`/`REDIS_PORT` and verify local S3-compatible storage settings/reachability; restart API only after dependencies are healthy.
+3. Refresh/re-authenticate the browser with the active synthetic owner using the supported login flow; verify current-org sales-order/customer/warehouse requests.
+4. Through Chrome, queue one all-orders export and one filtered export, watch each status to completion, download and inspect both CSV files against the 13-column contract, and test organization/warehouse denial. Create no sales order unless permitted synthetic test data already exists and the operation is needed.
+5. Record actual row counts and object sizes; don't claim completeness, p95, or snapshot semantics without their deferred investigation evidence. Keep roadmap count 30/47.
+
 ## Latest checkpoint — Project Dawn PCS precision comparison (2026-12-07)
 
 - Current `develop` HEAD is `c71a0a6` (`origin/develop`). This fix and tests are uncommitted; no commit, push, migration, seed or reset. Initial worktree was clean.

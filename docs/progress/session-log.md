@@ -1,5 +1,14 @@
 # Session log
 
+## 2026-12-07 — Sales-order CSV export UI
+
+- Added `SalesOrderExportDialog` and `SalesOrderExportHistory` to the existing Sales Orders page. Reused authenticated API client and existing endpoints for create, list, status, retry, and download. Supports all orders or current page filters plus date/status/customer/warehouse constraints, UUID idempotency, submit locking, status polling, indeterminate progress, row count/file size, and CSV download. Unauthorized errors explain that the user may need to sign in or have organization access checked.
+- Added responsive export-dialog and history/progress styling. Existing backend implementation remains the single export service; OFFSET/LIMIT and 500-row batch behavior unchanged. No API/database/schema changes or migrations.
+- Chrome confirmed the sales-order page, export button, drawer, all-vs-filtered controls, and filter fields render. Requests for sales rows, filter options, and export history displayed `Unauthorized` in the existing browser session despite the displayed synthetic-owner identity. A new API startup compiled and mapped routes but exited with `DATABASE_UNAVAILABLE`; PostgreSQL was unreachable on configured 5433 and default 5432, and Redis logged connection failure. Docker CLI could not access its daemon socket and `open -a Docker` could not locate the installed app. API was stopped after the failed startup. No POST export, sales-order creation, DB write, seed/reset, storage upload, or download was attempted.
+- `.env` metadata check (no secret values printed): database is `inventory_project_dawn` at `localhost:5433`; Project Dawn feature flag and worker enabled; batch size 500; S3 endpoint/bucket configured; Redis uses `REDIS_HOST`/`REDIS_PORT`, not `REDIS_URL`. Readiness was previously verified 200 in the local environment, but Redis/S3/worker readiness was not checked in this session.
+- Checks: `npm test` 80 pass, 0 fail, 7 opt-in PostgreSQL/Redis tests skipped; typecheck, lint, format check, and full production build passed (31 Next routes). No live authenticated export, CSV header/row verification, tenant-denial browser verification, or end-to-end sales-order test was run.
+- No task newly completed; roadmap remains 30/47. No commit, push, or deployment. Keyset pagination, snapshot consistency, final duplicate/missing tests and p95 benchmark remain deferred.
+
 ## 2026-12-06 — inventory reconciliation investigation
 
 - Started on `develop` at HEAD `7f21dd6`, clean worktree; no reset, migration, customer-data mutation, commit or push.

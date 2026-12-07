@@ -9,6 +9,10 @@ import {
 } from "../../components/ui/data-table";
 import { PageHeader } from "../../components/ui/page-header";
 import { StatusBadge } from "../../components/ui/status-badge";
+import {
+  SalesOrderExportDialog,
+  SalesOrderExportHistory,
+} from "../../features/sales/sales-order-export-controls";
 
 type Row = {
   id: string;
@@ -39,6 +43,7 @@ export default function SalesOrdersPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [exportsRefreshKey, setExportsRefreshKey] = useState(0);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     if (!organization) return;
@@ -125,11 +130,18 @@ export default function SalesOrdersPage() {
         title="Sales orders"
         description="Manage customer orders and fulfillment."
         action={
-          canWrite ? (
-            <Link className="button button-primary" href="/sales-orders/new">
-              New sales order
-            </Link>
-          ) : undefined
+          <>
+            <SalesOrderExportDialog
+              key={organization?.id ?? "no-organization"}
+              currentFilters={{ q: query.trim(), status }}
+              onQueued={() => setExportsRefreshKey((current) => current + 1)}
+            />
+            {canWrite ? (
+              <Link className="button button-primary" href="/sales-orders/new">
+                New sales order
+              </Link>
+            ) : null}
+          </>
         }
       />
       {error && (
@@ -214,6 +226,7 @@ export default function SalesOrdersPage() {
           </div>
         </nav>
       </section>
+      <SalesOrderExportHistory refreshKey={exportsRefreshKey} />
     </main>
   );
 }
